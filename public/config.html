@@ -144,7 +144,9 @@
                     <option value="false">Add 5 Tail Sections</option>
                   </select>
                 </label>
+                <label class="checkbox-field"><input type="checkbox" id="cfg-ebFront"> Extra eBird in front of first section</label>
               </div>
+              <p class="info-text-sm">Extra eBird in front: turning it on or off renumbers every eBird of this project. Existing eBird cleaning dates keep their number, so they will show on a different eBird.</p>
               <div class="actions mt-12">
                 <button class="btn btn-primary superuser-only" id="btn-save-config">💾 Save Configuration</button>
                 <button type="button" class="btn btn-outline btn-outline-danger grandsuperuser-only" id="btn-cleanup-streamers" title="Remove events and deployments for streamers above current count">🧹 Cleanup orphaned streamers</button>
@@ -156,7 +158,7 @@
                 </p>
               </div>
               <p class="info-text-sm">
-                <strong>Note:</strong> Configuration is saved per project. eBird appear after 1st section, then every N sections.
+                <strong>Note:</strong> Configuration is saved per project. eBird appear after 1st section, then every N sections (or before it, when Extra eBird is ticked).
                 If streamers differ in length, set this to the usual count and use <strong>Sections override</strong> in Per-Streamer Deployment Configuration below.
               </p>
             </div>
@@ -237,7 +239,7 @@
               <div class="grid grid-3">
                 <label>Project Number <input type="text" id="new-project-number" placeholder="e.g., PRJ-2026-001"></label>
                 <label>Project Name <input type="text" id="new-project-name" placeholder="e.g., North Sea Survey"></label>
-                <label>Vessel Tag <input type="text" id="new-project-vessel" value="TTN" placeholder="e.g., TTN"></label>
+                <label>Vessel Tag <select id="new-project-vessel"></select></label>
               </div>
               <p class="info-text-sm">
                 New projects inherit the current streamer configuration. You can modify it after creation.
@@ -333,7 +335,7 @@
         </div>
         <div class="form-group">
           <label for="user-vessel">Vessel tag</label>
-          <input type="text" id="user-vessel" class="input-full" maxlength="16" autocomplete="off" placeholder="e.g. TTN">
+          <select id="user-vessel" class="input-full"></select>
           <p class="info-text-sm" id="user-vessel-hint"></p>
         </div>
         <p id="user-form-error" class="error-text-md" role="alert"></p>

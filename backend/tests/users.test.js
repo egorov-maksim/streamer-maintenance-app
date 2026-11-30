@@ -97,10 +97,10 @@ describe("user accounts in the database", () => {
     });
 
     it("lets GrandSuperUser create accounts on any vessel, including another GrandSuperUser", async () => {
-      const ram = await create(grand, { username: "ramsuper", password: PASSWORD, role: "superuser", vesselTag: "RAM" });
+      const ram = await create(grand, { username: "ramsuper", password: PASSWORD, role: "superuser", vesselTag: "HYP" });
       expect(ram.status).toBe(201);
-      expect(ram.body.vesselTag).toBe("RAM");
-      const second = await create(grand, { username: "grand2", password: PASSWORD, role: "grandsuperuser", vesselTag: "RAM" });
+      expect(ram.body.vesselTag).toBe("HYP");
+      const second = await create(grand, { username: "grand2", password: PASSWORD, role: "grandsuperuser", vesselTag: "HYP" });
       expect(second.status).toBe(201);
       expect(second.body.vesselTag).toBeNull();
       expect((await tryLogin("grand2", PASSWORD)).body.isGlobal).toBe(true);
@@ -109,23 +109,38 @@ describe("user accounts in the database", () => {
 
   describe("validation", () => {
     it("requires a password of at least 8 characters", async () => {
-      expect((await create(grand, { username: "shorty", password: "1234567", role: "viewer", vesselTag: "TTN" })).status).toBe(400);
+      expect((await create(grand, { username: "shorty", password: "1234567", role: "viewer", vesselTag: "VIC" })).status).toBe(400);
       expect((await update(grand, await idOf("ttnadmin"), { password: "short" })).status).toBe(400);
-      expect((await create(grand, { username: "shorty", password: "12345678", role: "viewer", vesselTag: "TTN" })).status).toBe(201);
+      expect((await create(grand, { username: "shorty", password: "12345678", role: "viewer", vesselTag: "VIC" })).status).toBe(201);
     });
 
     it("rejects a duplicate username, in any letter case", async () => {
-      const res = await create(grand, { username: "TTNadmin", password: PASSWORD, role: "viewer", vesselTag: "TTN" });
+      const res = await create(grand, { username: "TTNadmin", password: PASSWORD, role: "viewer", vesselTag: "VIC" });
       expect(res.status).toBe(409);
     });
 
     it("rejects bad usernames, unknown roles and a missing vessel", async () => {
-      const base = { password: PASSWORD, role: "viewer", vesselTag: "TTN" };
+      const base = { password: PASSWORD, role: "viewer", vesselTag: "VIC" };
       expect((await create(grand, { ...base, username: "a" })).status).toBe(400);
       expect((await create(grand, { ...base, username: "<b>x</b>" })).status).toBe(400);
       expect((await create(grand, { ...base, username: "okname", role: "owner" })).status).toBe(400);
       expect((await create(grand, { ...base, username: "okname", vesselTag: "" })).status).toBe(400);
       expect((await create(grand, { ...base, username: "okname", vesselTag: "ALL" })).status).toBe(400);
+    });
+
+    it("only accepts the fixed list of vessel tags", async () => {
+      const base = { password: PASSWORD, role: "viewer" };
+      for (const tag of ["RAM", "XYZ", "vi c", "VICX"]) {
+        const res = await create(grand, { ...base, username: "okname", vesselTag: tag });
+        expect(res.status).toBe(400);
+        expect(res.body.error).toMatch(/VIC, HYP, VAN, ATS, TAN, SOV, TET, TTN/);
+      }
+      expect((await update(grand, await idOf("ttnadmin"), { vesselTag: "XYZ" })).status).toBe(400);
+      for (const tag of ["VIC", "HYP", "VAN", "ATS", "TAN", "SOV", "TET", "TTN"]) {
+        expect((await create(grand, { ...base, username: `u-${tag}`, vesselTag: tag })).body.vesselTag).toBe(tag);
+      }
+      // Case and spaces are tolerated and stored in canonical form.
+      expect((await create(grand, { ...base, username: "lower", vesselTag: " van " })).body.vesselTag).toBe("VAN");
     });
   });
 
@@ -147,9 +162,9 @@ describe("user accounts in the database", () => {
     });
 
     it("moves a user to another vessel", async () => {
-      const res = await update(grand, await idOf("ttnadmin"), { vesselTag: "RAM" });
-      expect(res.body.vesselTag).toBe("RAM");
-      expect((await tryLogin("ttnadmin", process.env.TEST_PASSWORD)).body.vesselTag).toBe("RAM");
+      const res = await update(grand, await idOf("ttnadmin"), { vesselTag: "HYP" });
+      expect(res.body.vesselTag).toBe("HYP");
+      expect((await tryLogin("ttnadmin", process.env.TEST_PASSWORD)).body.vesselTag).toBe("HYP");
     });
 
     it("deletes a user and ends their sessions", async () => {
@@ -171,7 +186,7 @@ describe("user accounts in the database", () => {
       expect((await update(ttnSuper, superId, { role: "admin" })).status).toBe(400);
       expect((await remove(ttnSuper, superId)).status).toBe(400);
       const grandId = await idOf("grand");
-      expect((await update(grand, grandId, { role: "superuser", vesselTag: "TTN" })).status).toBe(400);
+      expect((await update(grand, grandId, { role: "superuser", vesselTag: "VIC" })).status).toBe(400);
       expect((await remove(grand, grandId)).status).toBe(400);
     });
 
@@ -184,7 +199,7 @@ describe("user accounts in the database", () => {
       expect((await remove(grand2, grandId)).status).toBe(200);
       // The one that is left cannot be removed or demoted, even by a direct request.
       expect((await remove(grand2, second.body.id)).status).toBe(400);
-      expect((await update(grand2, second.body.id, { role: "viewer", vesselTag: "TTN" })).status).toBe(400);
+      expect((await update(grand2, second.body.id, { role: "viewer", vesselTag: "VIC" })).status).toBe(400);
       expect((await getAsync("SELECT COUNT(*) AS n FROM users WHERE role = 'grandsuperuser'")).n).toBe(1);
     });
 
@@ -219,7 +234,7 @@ describe("user accounts in the database", () => {
         const old = new sqlite3.Database(backup.body.path);
         old.run("DROP TABLE users", (err) => old.close(() => (err ? reject(err) : resolve())));
       });
-      await create(grand, { username: "later", password: PASSWORD, role: "viewer", vesselTag: "TTN" });
+      await create(grand, { username: "later", password: PASSWORD, role: "viewer", vesselTag: "VIC" });
 
       expect((await restore(grand, path.basename(backup.body.path))).status).toBe(200);
 

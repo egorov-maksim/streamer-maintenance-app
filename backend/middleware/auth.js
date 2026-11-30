@@ -19,7 +19,7 @@ const ROLES = {
  * PASSWORD_HASH is a bcrypt hash (see INSTALL.md for generation).
  *
  * - ROLE: grandsuperuser | supervisor | superuser | admin | viewer
- * - VESSEL_TAG: short vessel code (e.g. TTN, RAM). Required for every role except
+ * - VESSEL_TAG: short vessel code (e.g. VIC, HYP). Required for every role except
  *   grandsuperuser and supervisor, which are not tied to a vessel (use "ALL" as a placeholder).
  *
  * Only grandsuperuser is global (isGlobal); supervisor sees all vessels read-only but is not global. A fifth GLOBAL field from older .env files is ignored,

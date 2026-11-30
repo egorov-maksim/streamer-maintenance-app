@@ -8,11 +8,13 @@ import * as API from "./api.js";
 import { safeGet, setStatus, showErrorToast, showWarningToast, showSuccessToast, showAccessDeniedToast, escapeHtml } from "./ui.js";
 import { isSuperUser, isGrandSuperUser } from "./auth.js";
 import { openModal, closeModal } from "./modals.js";
+import { fillVesselSelect } from "./vessels.js";
 
 let refreshCallbacks = {};
 
 export function initProjects(callbacks = {}) {
   refreshCallbacks = callbacks;
+  fillVesselSelect(safeGet("new-project-vessel"), { current: currentUser?.vesselTag });
 }
 
 async function refresh() {
@@ -42,6 +44,7 @@ export function populateConfigForm(cfg) {
   if (safeGet("cfg-moduleFrequency")) safeGet("cfg-moduleFrequency").value = cfg.moduleFrequency;
   if (safeGet("cfg-channelsPerSection")) safeGet("cfg-channelsPerSection").value = cfg.channelsPerSection;
   if (safeGet("cfg-useRopeForTail")) safeGet("cfg-useRopeForTail").value = cfg.useRopeForTail;
+  if (safeGet("cfg-ebFront")) safeGet("cfg-ebFront").checked = Boolean(cfg.ebFront);
 }
 
 export function updateConfigProjectLabel() {
@@ -59,6 +62,7 @@ export function getConfigFromForm() {
     moduleFrequency: parseInt(safeGet("cfg-moduleFrequency")?.value, 10) || 4,
     channelsPerSection: parseInt(safeGet("cfg-channelsPerSection")?.value, 10) || 6,
     useRopeForTail: safeGet("cfg-useRopeForTail")?.value === "true",
+    ebFront: Boolean(safeGet("cfg-ebFront")?.checked),
   };
 }
 
@@ -85,7 +89,7 @@ export async function saveProjectConfig(projectId) {
     const commentsEl = safeGet("project-comments");
     const body = {
       projectName: activeProject?.projectName || null,
-      vesselTag: activeProject?.vesselTag || "TTN",
+      vesselTag: activeProject?.vesselTag || null,
       ...formConfig,
       // Preserve the per-project suggestion threshold; it is not on this form.
       suggestedCleaningThresholdDays: config.suggestedCleaningThresholdDays ?? activeProject?.suggestedCleaningThresholdDays ?? 10,
@@ -121,7 +125,7 @@ export async function saveProjectComments() {
     const formConfig = getConfigFromForm();
     const body = {
       projectName: activeProject.projectName || null,
-      vesselTag: activeProject.vesselTag || "TTN",
+      vesselTag: activeProject.vesselTag || null,
       ...formConfig,
       // Preserve the per-project suggestion threshold; it is not on this form.
       suggestedCleaningThresholdDays: config.suggestedCleaningThresholdDays ?? activeProject.suggestedCleaningThresholdDays ?? 10,
@@ -234,9 +238,13 @@ export async function createProject() {
   }
   const projectNumber = safeGet("new-project-number")?.value?.trim();
   const projectName = safeGet("new-project-name")?.value?.trim();
-  const vesselTag = safeGet("new-project-vessel")?.value?.trim() || "TTN";
+  const vesselTag = safeGet("new-project-vessel")?.value?.trim();
   if (!projectNumber) {
     setStatus(statusEl, "Project number is required", true);
+    return;
+  }
+  if (!vesselTag) {
+    setStatus(statusEl, "Select a vessel tag", true);
     return;
   }
   try {
@@ -248,7 +256,7 @@ export async function createProject() {
     });
     safeGet("new-project-number").value = "";
     safeGet("new-project-name").value = "";
-    safeGet("new-project-vessel").value = "TTN";
+    fillVesselSelect(safeGet("new-project-vessel"), { current: currentUser?.vesselTag });
     setStatus(statusEl, "✅ Project created with current configuration");
     await loadProjects();
   } catch (err) {
@@ -273,6 +281,7 @@ export async function activateProject(projectId) {
         moduleFrequency: project.moduleFrequency,
         channelsPerSection: project.channelsPerSection,
         useRopeForTail: project.useRopeForTail,
+        ebFront: project.ebFront,
         vesselTag: project.vesselTag,
         activeProjectNumber: project.projectNumber,
       });
@@ -415,7 +424,7 @@ export function renderProjectList() {
           <div class="project-item-info">
             <span class="project-number">${escapeHtml(p.projectNumber)}</span>
             ${p.projectName ? `<span class="project-name">${escapeHtml(p.projectName)}</span>` : ""}
-            <span class="project-vessel">${escapeHtml(p.vesselTag || "TTN")}</span>
+            <span class="project-vessel">${escapeHtml(p.vesselTag || "—")}</span>
             <span class="project-event-count" title="Events in this project">${eventCount} events</span>
             ${isActive ? '<span class="badge badge-active">Active</span>' : ""}
           </div>
@@ -470,7 +479,7 @@ export function updateActiveProjectBanner() {
   const activeProject = projects.find((p) => p.isActive === true);
   if (activeProject) {
     nameEl.textContent = activeProject.projectName ? `${activeProject.projectNumber} - ${activeProject.projectName}` : activeProject.projectNumber;
-    vesselEl.textContent = `[${activeProject.vesselTag || "TTN"}]`;
+    vesselEl.textContent = `[${activeProject.vesselTag || "—"}]`;
     banner.classList.add("has-project");
     if (clearBtn && isGrandSuperUser()) clearBtn.classList.remove("hidden");
     if (commentsEl) {

@@ -7,6 +7,7 @@ const { getActiveProjectForVessel } = require("../activeProject");
 const { requireValidId, toInt } = require("../utils/validation");
 const { sendError } = require("../utils/errors");
 const { isGlobalUser } = require("../middleware/auth");
+const { normalizeVesselTag, VESSEL_TAG_ERROR } = require("../vessels");
 
 /**
  * Create projects router (CRUD, activate, streamer-deployments, cleanup).
@@ -62,6 +63,7 @@ function createProjectsRouter(authMiddleware, superUserOnly) {
           rows.map((p) => ({
             ...p,
             useRopeForTail: p.useRopeForTail === 1,
+            ebFront: p.ebFront === 1,
             isActive: p.isActive === 1,
           }))
         );
@@ -75,6 +77,7 @@ function createProjectsRouter(authMiddleware, superUserOnly) {
           rows.map((p) => ({
             ...p,
             useRopeForTail: p.useRopeForTail === 1,
+            ebFront: p.ebFront === 1,
             isActive: p.isActive === 1,
           }))
         );
@@ -94,6 +97,7 @@ function createProjectsRouter(authMiddleware, superUserOnly) {
       res.json({
         ...project,
         useRopeForTail: project.useRopeForTail === 1,
+        ebFront: project.ebFront === 1,
         isActive: true,
       });
     } catch (err) {
@@ -115,6 +119,7 @@ function createProjectsRouter(authMiddleware, superUserOnly) {
         module_frequency,
         channels_per_section,
         use_rope_for_tail,
+        eb_front,
         suggested_cleaning_threshold_days,
       } = bodyData;
 
@@ -127,17 +132,18 @@ function createProjectsRouter(authMiddleware, superUserOnly) {
       // Determine effective vessel tag:
       // - Global users may choose or fall back to default.
       // - Per-vessel users are always scoped to their vessel.
-      let effectiveVesselTag = vessel_tag || defaultConfig.vesselTag;
-      if (req.vesselScope) {
-        effectiveVesselTag = req.vesselScope;
+      let effectiveVesselTag = req.vesselScope;
+      if (!effectiveVesselTag) {
+        effectiveVesselTag = normalizeVesselTag(vessel_tag);
+        if (!effectiveVesselTag) return sendError(res, 400, VESSEL_TAG_ERROR);
       }
 
       const result = await runAsync(
         `INSERT INTO projects (
         project_number, project_name, vessel_tag, created_at,
-        num_cables, sections_per_cable, section_length, module_frequency, channels_per_section, use_rope_for_tail,
+        num_cables, sections_per_cable, section_length, module_frequency, channels_per_section, use_rope_for_tail, eb_front,
         suggested_cleaning_threshold_days
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           project_number,
           project_name || null,
@@ -149,6 +155,7 @@ function createProjectsRouter(authMiddleware, superUserOnly) {
           toInt(module_frequency, defaultConfig.moduleFrequency),
           toInt(channels_per_section, defaultConfig.channelsPerSection),
           use_rope_for_tail === false ? 0 : 1,
+          eb_front === true ? 1 : 0,
           toInt(suggested_cleaning_threshold_days, 10),
         ]
       );
@@ -159,6 +166,7 @@ function createProjectsRouter(authMiddleware, superUserOnly) {
         res.json({
           ...created,
           useRopeForTail: created.useRopeForTail === 1,
+          ebFront: created.ebFront === 1,
           isActive: !!isActive,
         });
       } else {
@@ -187,7 +195,8 @@ function createProjectsRouter(authMiddleware, superUserOnly) {
         return sendError(res, 403, "Cannot activate project from another vessel");
       }
 
-      const vesselTag = projectRow.vesselTag || defaultConfig.vesselTag;
+      const vesselTag = projectRow.vesselTag;
+      if (!vesselTag) return sendError(res, 400, "Project has no vessel tag");
       const updatedAt = new Date().toISOString();
       await runAsync(
         `INSERT INTO vessel_context (vessel_tag, active_project_id, updated_at) VALUES (?, ?, ?)
@@ -200,6 +209,7 @@ function createProjectsRouter(authMiddleware, superUserOnly) {
         res.json({
           ...project,
           useRopeForTail: project.useRopeForTail === 1,
+          ebFront: project.ebFront === 1,
           isActive: true,
         });
       } else {
@@ -234,14 +244,16 @@ function createProjectsRouter(authMiddleware, superUserOnly) {
         module_frequency,
         channels_per_section,
         use_rope_for_tail,
+        eb_front,
         suggested_cleaning_threshold_days,
         comments,
       } = bodyData;
 
       // Determine effective vessel tag for update.
-      let effectiveVesselTag = vessel_tag || existing.vesselTag || defaultConfig.vesselTag;
-      if (req.vesselScope) {
-        effectiveVesselTag = req.vesselScope;
+      let effectiveVesselTag = req.vesselScope || existing.vesselTag;
+      if (!req.vesselScope && vessel_tag && vessel_tag !== existing.vesselTag) {
+        effectiveVesselTag = normalizeVesselTag(vessel_tag);
+        if (!effectiveVesselTag) return sendError(res, 400, VESSEL_TAG_ERROR);
       }
 
       await runAsync(
@@ -254,6 +266,7 @@ function createProjectsRouter(authMiddleware, superUserOnly) {
         module_frequency = ?,
         channels_per_section = ?,
         use_rope_for_tail = ?,
+        eb_front = ?,
         suggested_cleaning_threshold_days = ?,
         comments = ?
       WHERE id = ?`,
@@ -266,6 +279,8 @@ function createProjectsRouter(authMiddleware, superUserOnly) {
           toInt(module_frequency, defaultConfig.moduleFrequency),
           toInt(channels_per_section, defaultConfig.channelsPerSection),
           use_rope_for_tail === false ? 0 : 1,
+          // Omitted keeps the stored flag: the planning page saves projects without it.
+          eb_front == null ? existing.ebFront : eb_front ? 1 : 0,
           toInt(suggested_cleaning_threshold_days, existing.suggestedCleaningThresholdDays ?? 10),
           comments !== undefined ? comments : null,
           id,
@@ -275,13 +290,14 @@ function createProjectsRouter(authMiddleware, superUserOnly) {
       const updated = await getOneCamelized("SELECT * FROM projects WHERE id = ?", [id]);
       let isActive = false;
       if (updated) {
-        const activeForVessel = await getActiveProjectForVessel(updated.vesselTag || defaultConfig.vesselTag);
+        const activeForVessel = await getActiveProjectForVessel(updated.vesselTag);
         isActive = activeForVessel?.id === updated.id;
       }
       if (updated) {
         res.json({
           ...updated,
           useRopeForTail: updated.useRopeForTail === 1,
+          ebFront: updated.ebFront === 1,
           isActive,
         });
       } else {

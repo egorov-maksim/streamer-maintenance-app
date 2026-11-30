@@ -106,7 +106,7 @@ const getConfigForProject = StreamerUtils.getConfigForProject;
 const getSectionsPerCableWithTail = StreamerUtils.getSectionsPerCableWithTail;
 const getMaxSectionIndex = StreamerUtils.getMaxSectionIndex;
 const validateStreamerAndSections = StreamerUtils.validateStreamerAndSections;
-const getEBRangeForSectionRange = StreamerUtils.getEBRangeForSectionRange;
+const getEBRangeForEvent = StreamerUtils.getEBRangeForEvent;
 const getEffectiveSectionsPerCable = StreamerUtils.getEffectiveSectionsPerCable;
 
 /* ------------ Heatmap ------------ */
@@ -651,7 +651,7 @@ async function addEvent() {
       cleaningMethod: method,
       cleanedAt: datetimeIso,
       cleaningCount: 1,
-      vesselTag: config.vesselTag || 'TTN'
+      vesselTag: config.vesselTag || null
     };
 
     const recentClean = checkRecentCleanings(streamerId, actualStart, actualEnd, datetimeIso);
@@ -688,7 +688,7 @@ async function deleteEvent(id) {
 
   const ebRangeRaw = sectionType === 'tail'
     ? '—'
-    : getEBRangeForSectionRange(evt.sectionIndexStart, evt.sectionIndexEnd, config);
+    : getEBRangeForEvent(evt, config);
 
   safeGet('delete-eb-display').textContent = ebRangeRaw;
   safeGet('delete-method-display').textContent = methodLabel(evt.cleaningMethod);
@@ -738,7 +738,7 @@ function editEventPrompt(id) {
   safeGet('edit-end').value = evt.sectionIndexEnd + 1;
   safeGet('edit-method').value = evt.cleaningMethod;
   safeGet("edit-project-number").value = evt.projectNumber || "";
-  safeGet("edit-vessel-tag").value = evt.vesselTag || "TTN";
+  safeGet("edit-vessel-tag").value = evt.vesselTag || "";
 
   // Both inputs are read back as LOCAL time, so fill both from local getters.
   const dateObj = new Date(evt.cleanedAt);
@@ -761,7 +761,7 @@ async function saveEditedEvent() {
   const dateVal = safeGet('edit-date').value;
   const timeVal = safeGet('edit-time').value;
   const projectNumber = safeGet("edit-project-number").value || null;
-  const vesselTag = safeGet("edit-vessel-tag").value || "TTN";
+  const vesselTag = safeGet("edit-vessel-tag").value || null;
   // ✅ ADD VALIDATION WITH PROJECT AWARENESS
   const validation = validateStreamerAndSections(
     streamerNum, 
@@ -942,7 +942,7 @@ function downloadEventsCsv(eventsForExport, startStr, endStr) {
     const endSection = evt.sectionIndexEnd + 1;
     const dateStr = new Date(evt.cleanedAt).toISOString();
     const projectNum = evt.projectNumber || '';
-    const vesselTag = evt.vesselTag || 'TTN';
+    const vesselTag = evt.vesselTag || '';
     const addedBy = (evt.addedByUsertag || '').replace(/"/g, '""');
     rows.push(`${streamerNum},${sectionType},${startSection},${endSection},${evt.cleaningMethod},"${dateStr}","${projectNum}","${vesselTag}","${addedBy}"`);
   });
@@ -1098,11 +1098,11 @@ async function renderLog() {
     const rangeLabel = formatRangeLabel(evt);
     const ebRange = sectionType === 'tail'
       ? '—'
-      : getEBRangeForSectionRange(evt.sectionIndexStart, evt.sectionIndexEnd, config);
+      : getEBRangeForEvent(evt, config);
     const distance = eventDistance(evt);
     // API text goes through escapeHtml: this row is built with innerHTML.
     const projectDisplay = evt.projectNumber ? escapeHtml(evt.projectNumber) : '<span style="color:#9ca3af">—</span>';
-    const vesselDisplay = escapeHtml(evt.vesselTag || 'TTN');
+    const vesselDisplay = escapeHtml(evt.vesselTag || '—');
     const addedByDisplay = escapeHtml(evt.addedByUsertag || '—');
 
     const actionButtons = isAdminUser
@@ -1314,6 +1314,7 @@ async function renderHeatmap(preloadedLastCleaned = null, preloadedDeployments =
     const sectionsPerCable = config.sectionsPerCable;
     const cableCount = config.numCables;
     const moduleFreq = config.moduleFrequency;
+    const ebFront = !!config.ebFront;
     const channelsPerSection = config.channelsPerSection;
     const useTailSections = !config.useRopeForTail;
     const tailSections = useTailSections ? 5 : 0;
@@ -1329,7 +1330,7 @@ async function renderHeatmap(preloadedLastCleaned = null, preloadedDeployments =
     // – 1 at every section where (sectionNumber-1) % moduleFreq === 0 and sectionNumber > 1
     // – always 1 at the last section (if not already a regular)
     const lastSectionIsRegular = (maxSectionsPerCable - 1) % moduleFreq === 0;
-    const modulesCount = 1 + Math.floor((maxSectionsPerCable - 1) / moduleFreq) + (lastSectionIsRegular ? 0 : 1);
+    const modulesCount = 1 + Math.floor((maxSectionsPerCable - 1) / moduleFreq) + (lastSectionIsRegular ? 0 : 1) + (ebFront ? 1 : 0);
     const totalRows = maxSectionsPerCable + modulesCount + tailSections;
 
     const orientation = getHeatmapOrientation();
@@ -1367,7 +1368,8 @@ async function renderHeatmap(preloadedLastCleaned = null, preloadedDeployments =
       // sectionCount is the active section count for this row (determines loop bound
       // and last-EB placement). Returns total data cells appended (for gridTemplateColumns).
       function buildRowCells(row, cellFactory, sectionCount) {
-        let moduleNum = 1;
+        if (ebFront) row.appendChild(cellFactory('module', -1, 1, null));
+        let moduleNum = ebFront ? 2 : 1;
         for (let s = 0; s < sectionCount; s++) {
           row.appendChild(cellFactory('section', s, null, null));
 
@@ -1379,7 +1381,7 @@ async function renderHeatmap(preloadedLastCleaned = null, preloadedDeployments =
         for (let t = 0; t < tailSections; t++) {
           row.appendChild(cellFactory('tail', null, null, t));
         }
-        return countHeatmapColumnRows(sectionCount, moduleFreq, tailSections);
+        return countHeatmapColumnRows(sectionCount, moduleFreq, tailSections, ebFront);
       }
 
       // CH row — channel range labels per section column (horizontal has no SEC row)
@@ -1499,6 +1501,13 @@ async function renderHeatmap(preloadedLastCleaned = null, preloadedDeployments =
       channelLabel.textContent = 'CH';
       channelCol.appendChild(channelLabel);
 
+      if (ebFront) {
+        const frontChannelCell = document.createElement('div');
+        frontChannelCell.className = 'hm-vcell hm-module-row';
+        frontChannelCell.textContent = '—';
+        channelCol.appendChild(frontChannelCell);
+      }
+
       for (let s = 0; s < maxSectionsPerCable; s++) {
         const channelCell = document.createElement('div');
         channelCell.className = 'hm-vcell hm-channel-ref';
@@ -1537,7 +1546,7 @@ async function renderHeatmap(preloadedLastCleaned = null, preloadedDeployments =
         const deployment = deployments[streamerId] || {};
         const effectiveSections = getEffectiveSectionsPerCable(streamerId);
 
-        const colRows = countHeatmapColumnRows(effectiveSections, moduleFreq, tailSections);
+        const colRows = countHeatmapColumnRows(effectiveSections, moduleFreq, tailSections, ebFront);
         const col = document.createElement('div');
         col.className = 'hm-col';
         col.style.gridTemplateRows = `36px repeat(${colRows}, 32px)`;
@@ -1551,7 +1560,8 @@ async function renderHeatmap(preloadedLastCleaned = null, preloadedDeployments =
         label.dataset.isCoated = deployment.isCoated === true ? 'true' : deployment.isCoated === false ? 'false' : 'unknown';
         col.appendChild(label);
 
-        let moduleNum = 1;
+        if (ebFront) col.appendChild(buildEbCell(streamerId, 1, latestEbCleaning));
+        let moduleNum = ebFront ? 2 : 1;
 
         for (let s = 0; s < effectiveSections; s++) {
           // Active section cell
@@ -1994,7 +2004,7 @@ async function confirmCleaning() {
       cleanedAt,
       cleaningCount: 1,
       projectNumber: projectNumber,
-      vesselTag: config.vesselTag || 'TTN'
+      vesselTag: config.vesselTag || null
     };
 
     const recentClean = checkRecentCleanings(streamerId, actualStart, actualEnd, cleanedAt);

@@ -2,7 +2,7 @@
 const express = require("express");
 const humps = require("humps");
 const { runAsync, getAllCamelized, getOneCamelized } = require("../db");
-const { defaultConfig, loadConfig } = require("../config");
+const { loadConfig } = require("../config");
 const { getActiveProjectForVessel } = require("../activeProject");
 const { requireValidId } = require("../utils/validation");
 const { sendError, httpError, handleRouteError } = require("../utils/errors");
@@ -18,7 +18,7 @@ const { countEBModules } = require("../utils/eb");
  */
 async function resolveProject(req, projectNumber, config) {
   if (projectNumber === undefined || projectNumber === null || projectNumber === "") {
-    const vesselTag = req.vesselScope || config.vesselTag || defaultConfig.vesselTag;
+    const vesselTag = req.vesselScope || config.vesselTag;
     const active = await getActiveProjectForVessel(vesselTag);
     if (!active) throw httpError(400, "No active project for this vessel. Set an active project first.");
     return active;
@@ -92,7 +92,7 @@ function createEbCleaningsRouter(authMiddleware, adminOrAbove) {
         [project.id, streamer_id]
       );
       const sections = override?.sectionsPerCable ?? project.sectionsPerCable ?? config.sectionsPerCable;
-      const maxEb = countEBModules(sections, project.moduleFrequency ?? config.moduleFrequency);
+      const maxEb = countEBModules(sections, project.moduleFrequency ?? config.moduleFrequency, project.ebFront === 1);
       if (eb_number < 1 || eb_number > maxEb) {
         return sendError(res, 400, `EB number must be between 1 and ${maxEb}`);
       }
@@ -105,7 +105,7 @@ function createEbCleaningsRouter(authMiddleware, adminOrAbove) {
           eb_number,
           new Date(cleaned_at).toISOString(),
           project.projectNumber,
-          req.vesselScope || project.vesselTag || defaultConfig.vesselTag,
+          req.vesselScope || project.vesselTag || null,
           req.user?.username ?? null,
         ]
       );

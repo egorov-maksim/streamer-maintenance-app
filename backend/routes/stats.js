@@ -1,7 +1,7 @@
 // routes/stats.js
 const express = require("express");
 const { getAsync, getAllCamelized, getOneCamelized } = require("../db");
-const { loadConfig, defaultConfig } = require("../config");
+const { loadConfig } = require("../config");
 const { resolveEffectiveConfig, buildSectionsPerCableMap } = require("../utils/effectiveConfig");
 const { collectCleanedSections } = require("../utils/cleanedSections");
 const { toInt, isSafeText } = require("../utils/validation");
@@ -31,7 +31,7 @@ async function getEffectiveConfig(req) {
   const config = await loadConfig();
   return resolveEffectiveConfig({
     projectNumber: req.query?.project,
-    vesselTag: req.vesselScope || config.vesselTag || defaultConfig.vesselTag,
+    vesselTag: req.vesselScope || config.vesselTag,
     vesselScope: req.vesselScope,
   });
 }
