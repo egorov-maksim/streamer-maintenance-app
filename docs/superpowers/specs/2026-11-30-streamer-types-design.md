@@ -2,6 +2,10 @@
 
 Date: 2026-11-30 · Branch: `dev` · Status: draft, awaiting approval
 
+Rebased on `dev` at 8e12080 (front-eBird work, 2026-11-27): the EB rule is already one
+helper per runtime (`getModuleLayout`) and projects have an `eb_front` flag. This design
+extends that helper rather than introducing one.
+
 ## Intent and why
 
 A vessel is moving to a new streamer build. During the current project it runs both
@@ -35,7 +39,8 @@ exists to prevent that.
 - Everything that depends on those three values reads them per streamer: heatmaps
   (main and planning), EB labels on cleaning events, EB cleaning validation, distance and
   coverage stats, fleet overview distance, PDF export.
-- The EB placement rule exists once per runtime instead of six hand-copied times.
+- The EB placement rule stays in the single `getModuleLayout` helper per runtime
+  (already consolidated on `dev`); types add inputs to it, not a second rule.
 - Existing projects, streamers and data behave exactly as today with no action.
 
 ## Non-goals
@@ -51,7 +56,8 @@ exists to prevent that.
 
 - Any EB landing one section off without an error.
 - Old data changing meaning because the migration ran.
-- A new type forcing edits to the six places that today hold the EB rule.
+- A second EB rule living next to `getModuleLayout`, or a consumer that keeps reading the
+  project-wide frequency.
 
 ## Constraints
 
@@ -91,40 +97,48 @@ The user chose A and named the types **GS1** and **GS2**.
   first-after ≥ 1. A type cannot be deleted while a streamer uses it (409 with the
   streamer numbers). The user must reassign those streamers first.
 
-### The EB rule (single definition)
+### The EB rule (extend `getModuleLayout`)
 
-An EB sits after section number `n` (1-based) of a streamer with `count` sections when:
+*Numbering note:* the stored and displayed setting `module_first_after` is 1-based ("first EB
+after section 1" = GS1, "after section 2" = GS2). The helper's `firstAfter` is 0-based, so
+it receives `module_first_after - 1`.
 
-```
-n == firstAfter                                  (first EB)
-or (n > firstAfter and (n - firstAfter) % freq == 0)   (regular)
-or n == count                                    (closing EB)
-```
+`getModuleLayout(sectionCount, moduleFreq, ebFront)` (backend `utils/eb.js`, frontend
+`public/js/heatmap-layout.js`) returns the EB modules in cable order with `afterSection`
+(0-based index of the section the EB follows; -1 = in front of AS01). Today it places
+the first EB at `afterSection 0`, then every `moduleFreq`, then a closing EB.
 
-`firstAfter = 1` equals today's rule. EB numbers are 1-based in order of position. One
-pure function returns the list of section numbers carrying an EB; counting, EB-range
-labels, heatmap insertion and PDF markers all derive from it. One implementation under
-`backend/utils/` and one under `public/js/`, both covered by the same test vectors
-(below). `heatmap-layout.js` keeps its exports but delegates to the rule.
+Change: add a `firstAfter` input (0-based `afterSection` of the first regular EB, default
+0 — GS1 and every existing project). Placement becomes: first at `firstAfter`, then every
+`moduleFreq` sections from there, closing EB on the last section if it has none. The
+`ebFront` handling is unchanged: the front EB is added before all of this and shifts the
+numbers by one. Signature gets an options object (`{ moduleFreq, firstAfter, ebFront }`)
+or an extra argument — builder's call, but both runtimes must match, as today.
 
-Test vectors that must pass in both runtimes:
-- count 134, freq 4, firstAfter 1 → 35 EBs, positions 1, 5, 9 … 133, 134.
-- count 100, freq 3, firstAfter 2 → 34 EBs, positions 2, 5, 8 … 98, 100.
-- count 107, freq 4, firstAfter 1 → identical to the current `countEBModules` and
-  `calculateEBRange` outputs (regression guard for every existing project).
+Everything downstream (`calculateEBRange`, `countEBModules`, `shouldInsertModuleAfterSection`,
+`countHeatmapColumnRows`, `getEBRangeForSectionRange`, PDF module lists) already sits on the
+helper, so each only needs to receive the streamer's geometry instead of the project's.
+
+Test vectors that must pass in both runtimes (ebFront off unless stated):
+- count 134, freq 4, firstAfter 0 → 35 EBs after sections 1, 5, 9 … 133, 134 (1-based).
+- count 100, freq 3, firstAfter 1 → 34 EBs after sections 2, 5, 8 … 98, 100 (1-based).
+- count 107, freq 4, firstAfter 0 → identical to current output (regression guard; the
+  existing `eb`, `ebFront` and frontend tests must pass unchanged).
 - closing section equal to a regular position → one EB, not two.
+- GS2 geometry with ebFront on → front EB, then the GS2 layout, every number +1.
 
 ### Effective config
 
 `resolveEffectiveConfig` gains a per-streamer geometry map
 `streamerGeometry[streamerId] = { typeName, sectionLength, moduleFrequency,
-moduleFirstAfter, sectionsPerCable }`, built like `sectionsPerCableMap` (project default,
+moduleFirstAfter, sectionsPerCable }` (`ebFront` stays project-level and applies to every
+streamer), built like `sectionsPerCableMap` (project default,
 overridden by the streamer's type). `/api/config` returns it as well as the types list and
 each streamer's `streamerTypeId`, so the frontend needs no extra call.
 
 ### Backend consumers
 
-- `calculateEBRange`, `countEBModules`: take the streamer's geometry.
+- `calculateEBRange`, `countEBModules`: take the streamer's geometry (they already take `ebFront`).
 - `GET /api/eb-range`: new `streamerId` query param. When absent, behaves as today
   (project default), so old clients keep working.
 - `POST /api/eb-cleanings`: max EB number from the streamer's geometry.
