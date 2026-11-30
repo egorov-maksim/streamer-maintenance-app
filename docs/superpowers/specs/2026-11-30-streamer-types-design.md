@@ -26,8 +26,10 @@ Reference structures (user-supplied Streamer View files, A and E rows only):
 | Closing EB | after the last section | after the last section |
 | EB count | 35 (after 1, 5, 9 … 133, 134) | 34 (after 2, 5, 8 … 98, 100) |
 
-Tail, lead-in and adaptor rows are identical in both builds. GIA, M/TMU, birds and
-retrievers are out of scope.
+Tail, lead-in and adaptor rows are the same in both builds and are not touched: the tail
+keeps its existing rope / no-rope setting. This design only covers the section and EB
+pattern (plus section length and channels). GIA, M/TMU, birds, retrievers, lead-in,
+adaptors and the tail are out of scope.
 
 A trap worth stating: GS2 with only "spacing 3" gives the right EB *count* (34) but puts
 33 of 34 EBs one section early. Nothing would error. The new "first EB after" setting
