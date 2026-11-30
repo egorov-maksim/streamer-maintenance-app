@@ -22,6 +22,7 @@ Reference structures (user-supplied Streamer View files, A and E rows only):
 | Section length | 75 m | 100 m |
 | First EB sits after section | 1 | 2 |
 | EB spacing (sections) | 4 | 3 |
+| Channels per section | 6 | 8 (confirmed by the user) |
 | Closing EB | after the last section | after the last section |
 | EB count | 35 (after 1, 5, 9 … 133, 134) | 34 (after 2, 5, 8 … 98, 100) |
 
@@ -47,10 +48,11 @@ exists to prevent that.
 
 - Importing the Streamer View `.xlsx` or reading EB positions from it.
 - GIA, M/TMU, birds, retrievers.
-- Per-type channels per section (assumed 6 for both; see Open items).
 - Physical alignment of GS1 and GS2 columns on the heatmap (75 m and 100 m cells are the
   same height).
-- Copying types between projects (see Open items).
+- Copying types between projects. A new project starts with no types; the user defines
+  the ones it needs (decided by the user).
+- One-click GS1/GS2 presets. Types are defined by hand; presets could be added later.
 
 ## Anti-goals (a failure even if it technically works)
 
@@ -86,15 +88,17 @@ The user chose A and named the types **GS1** and **GS2**.
 ### Data
 
 - New table `streamer_types(id, project_id → projects.id ON DELETE CASCADE, name,
-  section_length, module_frequency, module_first_after, UNIQUE(project_id, name))`.
+  section_length, module_frequency, module_first_after, channels_per_section,
+  UNIQUE(project_id, name))`.
 - New column `streamer_deployments.streamer_type_id` (nullable, FK
   `streamer_types.id` ON DELETE SET NULL).
 - New column `projects.module_first_after INTEGER DEFAULT 1`. The project's own
-  `section_length`, `module_frequency` and this column are the **project default type**:
+  `section_length`, `module_frequency`, `channels_per_section` and this column are the
+  **project default type**:
   a streamer with no type uses them. With `module_first_after = 1` the current behaviour
   is reproduced exactly.
 - Validation: name 1–20 chars, unique per project; length ≥ 1; spacing ≥ 1;
-  first-after ≥ 1. A type cannot be deleted while a streamer uses it (409 with the
+  first-after ≥ 1; channels ≥ 1. A type cannot be deleted while a streamer uses it (409 with the
   streamer numbers). The user must reassign those streamers first.
 
 ### The EB rule (extend `getModuleLayout`)
@@ -131,7 +135,7 @@ Test vectors that must pass in both runtimes (ebFront off unless stated):
 
 `resolveEffectiveConfig` gains a per-streamer geometry map
 `streamerGeometry[streamerId] = { typeName, sectionLength, moduleFrequency,
-moduleFirstAfter, sectionsPerCable }` (`ebFront` stays project-level and applies to every
+moduleFirstAfter, channelsPerSection, sectionsPerCable }` (`ebFront` stays project-level and applies to every
 streamer), built like `sectionsPerCableMap` (project default,
 overridden by the streamer's type). `/api/config` returns it as well as the types list and
 each streamer's `streamerTypeId`, so the frontend needs no extra call.
@@ -154,10 +158,12 @@ each streamer's `streamerTypeId`, so the frontend needs no extra call.
 ### Frontend
 
 - **Config page:** a "Streamer types" card under the project settings: a table of
-  types (name, section length, EB every N, first EB after section), add/edit/delete, and
-  one-click "Add GS1" / "Add GS2" presets (GS1 = 75 m, every 4, first after 1;
-  GS2 = 100 m, every 3, first after 2). The project settings gain "First eBird after
-  section" (default 1).
+  types (name, section length, channels per section, EB every N, first EB after section),
+  add/edit/delete. The user defines the types a project has (none by default). For
+  reference: GS1 = 75 m, 6 channels, every 4, first after 1; GS2 = 100 m, 8 channels,
+  every 3, first after 2. The project settings gain "First eBird after section"
+  (default 1), next to the existing "Extra eBird in front" tick, which stays
+  project-wide.
 - **Streamer deployment cards:** a "Type" dropdown (Project default / each type) beside the
   existing sections override. Changing the type of a streamer that already has cleaning
   events shows a warning: its past distance and EB labels are recalculated.
@@ -165,12 +171,15 @@ each streamer's `streamerTypeId`, so the frontend needs no extra call.
   own geometry for EB insertion and row count; the grid's maximum length is the maximum
   over streamers, not the project default. The header shows the type, e.g. `S3 · GS2`.
 - **Shared channel column:** keeps the project default layout. GS2 columns have EBs on
-  different rows, so the row-aligned channel labels do not apply to them; GS2 channel
-  ranges are shown in the hover tooltip (already computed per section). *(My call —
+  different rows and 8 channels per section instead of 6, so the row-aligned channel
+  labels do not apply to them; each streamer's own channel range (e.g. GS2 section 3 =
+  channels 17–24) is shown in its hover tooltip and in the cleaning modal. *(My call —
   see below.)*
-- **Other places that read the rule or section length:** `streamer-utils.js`
-  (`getEBRangeForSectionRange` gains a streamer argument), cleaning modal distance
-  (`app.js` ~1933), `pdf-generator.js` (two copies of the rule), tooltips.
+- **Other places that read the rule, section length or channels:** `streamer-utils.js`
+  (`getEBRangeForSectionRange`, `getChannelRange`, `getChannelRangeForSectionRange` gain a
+  streamer argument), cleaning modal distance and channel range (`app.js`), the channel
+  maths in the heatmap renderers (`app.js`, `planning-page.js`), `pdf-generator.js`,
+  tooltips.
 
 ### Compatibility and migration
 
@@ -188,7 +197,7 @@ each streamer's `streamerTypeId`, so the frontend needs no extra call.
   types; overview distance with mixed types; types CRUD, validation and role checks;
   migration on an old database leaves behaviour unchanged.
 - Jest (public ESM): the same rule vectors against the frontend implementation, and
-  `countHeatmapColumnRows` for GS1 and GS2.
+  `countHeatmapColumnRows` and channel ranges for GS1 and GS2 (GS2 section 3 = 17–24).
 - Manual on `dev`: one project, streamers of both types, check heatmap EB cells against
   the two structure files, an EB range label, and a distance figure.
 
@@ -198,14 +207,18 @@ each streamer's `streamerTypeId`, so the frontend needs no extra call.
 - Whether the frontend rule is a copy of the backend one or a single dual-format file.
 - Layout details of the types card and the dropdown.
 
-## Open items for the user
+## Decisions from the user
 
-1. **Channels per section for GS2.** Assumed 6, same as GS1. The structure files do not
-   say. If GS2 differs, channel labels and channel ranges need a per-type value.
-2. **Next project.** Types belong to a project, so the new project starts with none; the
-   presets make re-adding two types a few clicks. Say if you want "copy types from the
-   previous project" instead.
-3. **Calls made without asking:** the shared channel column keeps the project default
-   layout; deleting a type in use is refused; the project default type is the project's
-   own settings (streamers with no type use them); changing a streamer's type warns
-   but does not block.
+- GS2 has 8 channels per section (GS1 has 6); channels are part of the type.
+- A new project starts with no types; the user defines them.
+- The "extra eBird in front of the first section" tick stays project-wide and separate.
+  Normal GS1 has its first EB after section 1, normal GS2 after section 2; the first-after
+  setting is part of the type.
+
+## Calls made without asking (please check)
+
+- The shared channel column keeps the project default layout; other types see their
+  channels in tooltips and the cleaning modal.
+- Deleting a type that streamers use is refused.
+- The project default type is the project's own settings (streamers with no type use them).
+- Changing a streamer's type warns but does not block.
