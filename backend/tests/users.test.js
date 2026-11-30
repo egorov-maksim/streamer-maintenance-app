@@ -130,13 +130,13 @@ describe("user accounts in the database", () => {
 
     it("only accepts the fixed list of vessel tags", async () => {
       const base = { password: PASSWORD, role: "viewer" };
-      for (const tag of ["TTN", "RAM", "vi c", "VICX"]) {
+      for (const tag of ["RAM", "XYZ", "vi c", "VICX"]) {
         const res = await create(grand, { ...base, username: "okname", vesselTag: tag });
         expect(res.status).toBe(400);
-        expect(res.body.error).toMatch(/VIC, HYP, VAN, ATS, TAN, SOV, TET/);
+        expect(res.body.error).toMatch(/VIC, HYP, VAN, ATS, TAN, SOV, TET, TTN/);
       }
-      expect((await update(grand, await idOf("ttnadmin"), { vesselTag: "TTN" })).status).toBe(400);
-      for (const tag of ["VIC", "HYP", "VAN", "ATS", "TAN", "SOV", "TET"]) {
+      expect((await update(grand, await idOf("ttnadmin"), { vesselTag: "XYZ" })).status).toBe(400);
+      for (const tag of ["VIC", "HYP", "VAN", "ATS", "TAN", "SOV", "TET", "TTN"]) {
         expect((await create(grand, { ...base, username: `u-${tag}`, vesselTag: tag })).body.vesselTag).toBe(tag);
       }
       // Case and spaces are tolerated and stored in canonical form.

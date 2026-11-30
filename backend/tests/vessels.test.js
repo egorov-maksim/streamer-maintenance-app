@@ -12,7 +12,8 @@ describe("vessel tag list", () => {
 
   it("normalizes case and spaces, rejects everything else", () => {
     expect(normalizeVesselTag(" tet ")).toBe("TET");
-    expect(normalizeVesselTag("TTN")).toBeNull();
+    expect(normalizeVesselTag("RAM")).toBeNull();
+    expect(normalizeVesselTag("ttn")).toBe("TTN");
     expect(normalizeVesselTag(undefined)).toBeNull();
     expect(normalizeVesselTag(7)).toBeNull();
   });
@@ -27,7 +28,7 @@ describe("project vessel tags", () => {
   const post = (body) => request(app).post("/api/projects").set("Authorization", grand).send(body);
 
   it("creates a project only with a listed vessel tag", async () => {
-    expect((await post({ projectNumber: "P-1", vesselTag: "TTN" })).status).toBe(400);
+    expect((await post({ projectNumber: "P-1", vesselTag: "RAM" })).status).toBe(400);
     expect((await post({ projectNumber: "P-1" })).status).toBe(400);
     expect((await post({ projectNumber: "P-1", vesselTag: "sov" })).status).toBe(200);
     const rows = (await request(app).get("/api/projects").set("Authorization", grand)).body;

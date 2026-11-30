@@ -1,7 +1,7 @@
 // backend/vessels.js
 // The only vessel tags the app accepts when a person types one in (new projects, user accounts).
 // Keep in sync with public/js/vessels.js; backend/tests/vessels.test.js fails if they drift apart.
-const VESSEL_TAGS = Object.freeze(["VIC", "HYP", "VAN", "ATS", "TAN", "SOV", "TET"]);
+const VESSEL_TAGS = Object.freeze(["VIC", "HYP", "VAN", "ATS", "TAN", "SOV", "TET", "TTN"]);
 
 /**
  * Match `value` to an allowed tag, ignoring case and surrounding spaces.

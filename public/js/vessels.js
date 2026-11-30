@@ -2,7 +2,7 @@
  * The vessel tags people may pick when creating projects or user accounts.
  * Keep in sync with backend/vessels.js (backend/tests/vessels.test.js checks this).
  */
-export const VESSEL_TAGS = Object.freeze(["VIC", "HYP", "VAN", "ATS", "TAN", "SOV", "TET"]);
+export const VESSEL_TAGS = Object.freeze(["VIC", "HYP", "VAN", "ATS", "TAN", "SOV", "TET", "TTN"]);
 
 /**
  * Fill a <select> with the vessel tags.

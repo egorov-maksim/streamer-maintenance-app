@@ -52,7 +52,7 @@ The **Streamer Maintenance Tracker** is a purpose-built solution for tracking cl
 - **Project-Specific Configuration**: Each project maintains its own streamer configuration
 - **Project Status**: Track active/inactive projects
 - **Project Analytics**: View event counts and cleaning history per project
-- **Vessel Tagging**: Associate projects with specific vessels (one of VIC, HYP, VAN, ATS, TAN, SOV, TET)
+- **Vessel Tagging**: Associate projects with specific vessels (one of VIC, HYP, VAN, ATS, TAN, SOV, TET, TTN)
 - **Project Filtering**: View events and statistics filtered by selected project
 
 ### 🗺️ Interactive Heat-Map Visualization
@@ -448,7 +448,7 @@ Configuration is changed on the dedicated **Config page** (SuperUser only); ther
 | eBird Frequency | 4 | EB module spacing (every N sections) |
 | Use Rope for Tail | true | Use rope (true) or add 5 tail sections (false) |
 | Channels per Section | 6 | Sensor channels per section |
-| Vessel Tag | (none; pick one of VIC, HYP, VAN, ATS, TAN, SOV, TET) | Vessel identifier for events |
+| Vessel Tag | (none; pick one of VIC, HYP, VAN, ATS, TAN, SOV, TET, TTN) | Vessel identifier for events |
 
 ---
 
