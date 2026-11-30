@@ -17,7 +17,7 @@ function ready() {
 /** Empties every table so each test starts from a known state. */
 async function resetDb() {
   await ready();
-  for (const table of ["noise_data", "noise_uploads", "cleaning_events", "eb_cleaning_events", "streamer_deployments", "vessel_context", "projects", "app_config"]) {
+  for (const table of ["noise_data", "noise_uploads", "cleaning_events", "eb_cleaning_events", "streamer_deployments", "streamer_types", "vessel_context", "projects", "app_config"]) {
     await runAsync(`DELETE FROM ${table}`);
   }
   // Back to the known AUTH_USERS set from jest.setup.js. Wait for the server's own
@@ -48,6 +48,16 @@ async function createProject({ projectNumber, vesselTag = "TTN", numCables = 12,
   return { id: result.lastID, projectNumber, vesselTag, numCables, sectionsPerCable };
 }
 
+/** Inserts a streamer type row directly and returns it (camelCase keys like the API). */
+async function createStreamerType(project, { name, sectionLength, moduleFrequency, moduleFirstAfter = 1, channelsPerSection, color }) {
+  const result = await runAsync(
+    `INSERT INTO streamer_types (project_id, name, section_length, module_frequency, module_first_after, channels_per_section, color)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    [project.id, name, sectionLength, moduleFrequency, moduleFirstAfter, channelsPerSection, color]
+  );
+  return { id: result.lastID, name, sectionLength, moduleFrequency, moduleFirstAfter, channelsPerSection, color };
+}
+
 /** Marks a project active for its vessel (vessel_context upsert). */
 async function activateProject(project) {
   await runAsync(
@@ -57,4 +67,4 @@ async function activateProject(project) {
   );
 }
 
-module.exports = { app, request, ready, resetDb, login, createProject, activateProject };
+module.exports = { app, request, ready, resetDb, login, createProject, createStreamerType, activateProject };

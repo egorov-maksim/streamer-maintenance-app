@@ -120,11 +120,17 @@ function createProjectsRouter(authMiddleware, superUserOnly) {
         channels_per_section,
         use_rope_for_tail,
         eb_front,
+        module_first_after,
         suggested_cleaning_threshold_days,
       } = bodyData;
 
       if (!project_number || typeof project_number !== "string") {
         return sendError(res, 400, "Project number is required");
+      }
+
+      const firstAfter = module_first_after == null ? 1 : toInt(module_first_after, NaN);
+      if (Number.isNaN(firstAfter) || firstAfter < 1) {
+        return sendError(res, 400, "moduleFirstAfter must be a whole number of at least 1");
       }
 
       const created_at = new Date().toISOString();
@@ -142,8 +148,8 @@ function createProjectsRouter(authMiddleware, superUserOnly) {
         `INSERT INTO projects (
         project_number, project_name, vessel_tag, created_at,
         num_cables, sections_per_cable, section_length, module_frequency, channels_per_section, use_rope_for_tail, eb_front,
-        suggested_cleaning_threshold_days
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        module_first_after, suggested_cleaning_threshold_days
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           project_number,
           project_name || null,
@@ -156,6 +162,7 @@ function createProjectsRouter(authMiddleware, superUserOnly) {
           toInt(channels_per_section, defaultConfig.channelsPerSection),
           use_rope_for_tail === false ? 0 : 1,
           eb_front === true ? 1 : 0,
+          firstAfter,
           toInt(suggested_cleaning_threshold_days, 10),
         ]
       );
@@ -245,9 +252,16 @@ function createProjectsRouter(authMiddleware, superUserOnly) {
         channels_per_section,
         use_rope_for_tail,
         eb_front,
+        module_first_after,
         suggested_cleaning_threshold_days,
         comments,
       } = bodyData;
+
+      // Omitted keeps the stored value, like eb_front.
+      const firstAfter = module_first_after == null ? (existing.moduleFirstAfter ?? 1) : toInt(module_first_after, NaN);
+      if (Number.isNaN(firstAfter) || firstAfter < 1) {
+        return sendError(res, 400, "moduleFirstAfter must be a whole number of at least 1");
+      }
 
       // Determine effective vessel tag for update.
       let effectiveVesselTag = req.vesselScope || existing.vesselTag;
@@ -267,6 +281,7 @@ function createProjectsRouter(authMiddleware, superUserOnly) {
         channels_per_section = ?,
         use_rope_for_tail = ?,
         eb_front = ?,
+        module_first_after = ?,
         suggested_cleaning_threshold_days = ?,
         comments = ?
       WHERE id = ?`,
@@ -281,6 +296,7 @@ function createProjectsRouter(authMiddleware, superUserOnly) {
           use_rope_for_tail === false ? 0 : 1,
           // Omitted keeps the stored flag: the planning page saves projects without it.
           eb_front == null ? existing.ebFront : eb_front ? 1 : 0,
+          firstAfter,
           toInt(suggested_cleaning_threshold_days, existing.suggestedCleaningThresholdDays ?? 10),
           comments !== undefined ? comments : null,
           id,
