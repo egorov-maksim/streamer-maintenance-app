@@ -58,6 +58,17 @@ async function createStreamerType(project, { name, sectionLength, moduleFrequenc
   return { id: result.lastID, name, sectionLength, moduleFrequency, moduleFirstAfter, channelsPerSection, color };
 }
 
+/** Upserts a streamer_deployments row directly (type / EB-front override / sections per cable). */
+async function setDeployment(project, streamerId, { streamerTypeId = null, ebFront = null, sectionsPerCable = null } = {}) {
+  await runAsync(
+    `INSERT INTO streamer_deployments (project_id, streamer_id, sections_per_cable, streamer_type_id, eb_front)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(project_id, streamer_id)
+     DO UPDATE SET sections_per_cable = excluded.sections_per_cable, streamer_type_id = excluded.streamer_type_id, eb_front = excluded.eb_front`,
+    [project.id, streamerId, sectionsPerCable, streamerTypeId, ebFront == null ? null : ebFront ? 1 : 0]
+  );
+}
+
 /** Marks a project active for its vessel (vessel_context upsert). */
 async function activateProject(project) {
   await runAsync(
@@ -67,4 +78,4 @@ async function activateProject(project) {
   );
 }
 
-module.exports = { app, request, ready, resetDb, login, createProject, createStreamerType, activateProject };
+module.exports = { app, request, ready, resetDb, login, createProject, createStreamerType, setDeployment, activateProject };

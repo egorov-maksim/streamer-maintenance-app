@@ -7,6 +7,7 @@ const { getActiveProjectForVessel } = require("../activeProject");
 const { toInt } = require("../utils/validation");
 const { sendError } = require("../utils/errors");
 const { isGlobalUser } = require("../middleware/auth");
+const { buildSectionsPerCableMap, buildStreamerGeometryMap } = require("../utils/effectiveConfig");
 
 /**
  * Build a map of streamer_id -> sections_per_cable for overrides set in a project's deployments.
@@ -24,6 +25,29 @@ async function buildSectionsPerCableOverrides(projectId) {
     overrides[row.streamerId] = row.sectionsPerCable;
   }
   return overrides;
+}
+
+/**
+ * Add the streamer-type fields (moduleFirstAfter, streamerGeometry, streamerTypes) to a config
+ * response. Shared by GET and PUT so the two never drift; without a project they are empty defaults.
+ * @param {Object} base camelized config response being built
+ * @param {Object|null} activeProject
+ */
+async function applyStreamerTypeFields(base, activeProject) {
+  if (!activeProject) {
+    base.moduleFirstAfter = 1;
+    base.streamerGeometry = {};
+    base.streamerTypes = [];
+    return;
+  }
+  base.moduleFirstAfter = activeProject.moduleFirstAfter ?? 1;
+  const sectionsPerCableMap = await buildSectionsPerCableMap(activeProject.id, base.numCables, base.sectionsPerCable);
+  base.streamerGeometry = await buildStreamerGeometryMap(activeProject, base.numCables, sectionsPerCableMap);
+  base.streamerTypes = await getAllCamelized(
+    `SELECT id, name, section_length, module_frequency, module_first_after, channels_per_section, color
+       FROM streamer_types WHERE project_id = ? ORDER BY id`,
+    [activeProject.id]
+  );
 }
 
 /**
@@ -58,6 +82,7 @@ function createConfigRouter(authMiddleware, superUserOnly) {
         base.ebFront = false;
         base.sectionsPerCableOverrides = {};
       }
+      await applyStreamerTypeFields(base, activeProject);
       res.json(base);
     } catch (err) {
       console.error(err);
@@ -120,8 +145,9 @@ function createConfigRouter(authMiddleware, superUserOnly) {
 
       const config = await loadConfig();
       const base = humps.camelizeKeys(config);
+      let activeProject = null;
       if (req.vesselScope) {
-        const activeProject = await getActiveProjectForVessel(req.vesselScope);
+        activeProject = await getActiveProjectForVessel(req.vesselScope);
         if (activeProject) {
           base.activeProjectNumber = activeProject.projectNumber;
           base.vesselTag = activeProject.vesselTag || null;
@@ -142,6 +168,7 @@ function createConfigRouter(authMiddleware, superUserOnly) {
         base.ebFront = false;
         base.sectionsPerCableOverrides = {};
       }
+      await applyStreamerTypeFields(base, activeProject);
       res.json(base);
     } catch (err) {
       console.error(err);

@@ -419,7 +419,7 @@ function createProjectsRouter(authMiddleware, superUserOnly) {
       }
 
       const rows = await getAllCamelized(
-        "SELECT streamer_id, deployment_date, is_coated, sections_per_cable FROM streamer_deployments WHERE project_id = ?",
+        "SELECT streamer_id, deployment_date, is_coated, sections_per_cable, streamer_type_id, eb_front FROM streamer_deployments WHERE project_id = ?",
         [id]
       );
       const result = {};
@@ -429,6 +429,8 @@ function createProjectsRouter(authMiddleware, superUserOnly) {
           deploymentDate: row.deploymentDate || null,
           isCoated,
           sectionsPerCable: row.sectionsPerCable ?? null,
+          streamerTypeId: row.streamerTypeId ?? null,
+          ebFront: row.ebFront === 1 ? true : row.ebFront === 0 ? false : null,
         };
       }
       res.json(result);
@@ -460,12 +462,25 @@ function createProjectsRouter(authMiddleware, superUserOnly) {
         if (sectionsVal !== null && (Number.isNaN(sectionsVal) || sectionsVal < 1)) {
           return sendError(res, 400, `Invalid sections_per_cable for streamer ${streamerId}: must be a positive integer`);
         }
+        let typeIdVal = null;
+        if (data.streamer_type_id != null) {
+          typeIdVal = Number(data.streamer_type_id);
+          if (!Number.isInteger(typeIdVal)) {
+            return sendError(res, 400, `Invalid streamer_type_id for streamer ${streamerId}: must be an integer or null`);
+          }
+          const type = await getAsync("SELECT id FROM streamer_types WHERE id = ? AND project_id = ?", [typeIdVal, id]);
+          if (!type) {
+            return sendError(res, 400, `Streamer type ${typeIdVal} does not belong to this project (streamer ${streamerId})`);
+          }
+        }
+        const ebFrontVal = data.eb_front == null ? null : data.eb_front ? 1 : 0;
         await runAsync(
-          `INSERT INTO streamer_deployments (project_id, streamer_id, deployment_date, is_coated, sections_per_cable)
-         VALUES (?, ?, ?, ?, ?)
+          `INSERT INTO streamer_deployments (project_id, streamer_id, deployment_date, is_coated, sections_per_cable, streamer_type_id, eb_front)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(project_id, streamer_id)
-         DO UPDATE SET deployment_date = excluded.deployment_date, is_coated = excluded.is_coated, sections_per_cable = excluded.sections_per_cable`,
-          [id, streamerId, deploymentDate, isCoatedVal, sectionsVal]
+         DO UPDATE SET deployment_date = excluded.deployment_date, is_coated = excluded.is_coated, sections_per_cable = excluded.sections_per_cable,
+           streamer_type_id = excluded.streamer_type_id, eb_front = excluded.eb_front`,
+          [id, streamerId, deploymentDate, isCoatedVal, sectionsVal, typeIdVal, ebFrontVal]
         );
       }
       res.json({ success: true });

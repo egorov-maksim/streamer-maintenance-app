@@ -31,6 +31,47 @@ async function buildSectionsPerCableMap(projectId, numCables, defaultSections) {
 }
 
 /**
+ * Build the per-streamer geometry of a project: a streamer with a type takes the type's section
+ * length / module spacing / first-after / channels, otherwise the project's own values. ebFront is
+ * the streamer's own override when set, else the project tick.
+ * @param {Object|null} projectRow camelized project row (null: app-config fallback via `fallback`)
+ * @param {number} numCables
+ * @param {Object} sectionsPerCableMap from buildSectionsPerCableMap
+ * @returns {Promise<Object>} streamer number -> { typeId, typeName, color, ebFront, sectionLength,
+ *   moduleFrequency, moduleFirstAfter (1-based), channelsPerSection, sectionsPerCable }
+ */
+async function buildStreamerGeometryMap(projectRow, numCables, sectionsPerCableMap) {
+  const rows = projectRow?.id == null ? [] : await getAllCamelized(
+    `SELECT d.streamer_id, d.eb_front AS deployment_eb_front, t.id AS type_id, t.name AS type_name, t.color AS type_color,
+            t.section_length AS type_section_length, t.module_frequency AS type_module_frequency,
+            t.module_first_after AS type_module_first_after, t.channels_per_section AS type_channels_per_section
+       FROM streamer_deployments d
+       LEFT JOIN streamer_types t ON t.id = d.streamer_type_id AND t.project_id = d.project_id
+      WHERE d.project_id = ?`,
+    [projectRow.id]
+  );
+  const byStreamer = new Map(rows.map((r) => [r.streamerId, r]));
+  const projectEbFront = projectRow?.ebFront === 1;
+  const geometry = {};
+  for (let i = 1; i <= numCables; i++) {
+    const r = byStreamer.get(i);
+    const hasType = r?.typeId != null;
+    geometry[i] = {
+      typeId: hasType ? r.typeId : null,
+      typeName: hasType ? r.typeName : null,
+      color: hasType ? r.typeColor : null,
+      ebFront: r?.deploymentEbFront != null ? r.deploymentEbFront === 1 : projectEbFront,
+      sectionLength: hasType ? r.typeSectionLength : projectRow.sectionLength,
+      moduleFrequency: hasType ? r.typeModuleFrequency : projectRow.moduleFrequency,
+      moduleFirstAfter: hasType ? r.typeModuleFirstAfter : projectRow.moduleFirstAfter ?? 1,
+      channelsPerSection: hasType ? r.typeChannelsPerSection : projectRow.channelsPerSection,
+      sectionsPerCable: sectionsPerCableMap[i],
+    };
+  }
+  return geometry;
+}
+
+/**
  * Resolve the cable geometry of a vessel: the project named by projectNumber, or else the
  * active project of vesselTag, falling back to the app config. The vessel is passed
  * explicitly so a global user (no vesselScope) never silently gets another vessel's geometry.
@@ -52,6 +93,16 @@ async function resolveEffectiveConfig({ projectNumber, vesselTag, vesselScope })
   const numCables = projectRow?.numCables ?? config.numCables;
   const sectionsPerCable = projectRow?.sectionsPerCable ?? config.sectionsPerCable;
   const sectionsPerCableMap = await buildSectionsPerCableMap(projectRow?.id ?? null, numCables, sectionsPerCable);
+  // Without a project row the app-config values stand in for the project's own.
+  const geometryBase = projectRow ?? {
+    id: null,
+    sectionLength: config.sectionLength,
+    moduleFrequency: config.moduleFrequency,
+    moduleFirstAfter: 1,
+    channelsPerSection: config.channelsPerSection,
+    ebFront: 0,
+  };
+  const streamerGeometry = await buildStreamerGeometryMap(geometryBase, numCables, sectionsPerCableMap);
   return {
     ...config,
     numCables,
@@ -59,8 +110,12 @@ async function resolveEffectiveConfig({ projectNumber, vesselTag, vesselScope })
     useRopeForTail: projectRow != null ? projectRow.useRopeForTail === 1 : config.useRopeForTail,
     ebFront: projectRow != null ? projectRow.ebFront === 1 : false,
     sectionLength: projectRow?.sectionLength ?? config.sectionLength,
+    moduleFrequency: projectRow?.moduleFrequency ?? config.moduleFrequency,
+    channelsPerSection: projectRow?.channelsPerSection ?? config.channelsPerSection,
+    moduleFirstAfter: projectRow?.moduleFirstAfter ?? 1,
     sectionsPerCableMap,
+    streamerGeometry,
   };
 }
 
-module.exports = { buildSectionsPerCableMap, resolveEffectiveConfig };
+module.exports = { buildSectionsPerCableMap, buildStreamerGeometryMap, resolveEffectiveConfig };
