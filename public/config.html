@@ -137,6 +137,7 @@
                 <label>Active Sections per Streamer <input type="number" id="cfg-sectionsPerCable" min="1" value="107"></label>
                 <label>Section Length (m) <input type="number" id="cfg-sectionLength" min="1" value="75"></label>
                 <label>eBird Frequency (every N sections) <input type="number" id="cfg-moduleFrequency" min="1" value="4"></label>
+                <label>First eBird after section <input type="number" id="cfg-moduleFirstAfter" min="1" value="1"></label>
                 <label>Channels per Section <input type="number" id="cfg-channelsPerSection" min="1" value="6"></label>
                 <label>Tail Configuration
                   <select id="cfg-useRopeForTail">
@@ -158,11 +159,40 @@
                 </p>
               </div>
               <p class="info-text-sm">
-                <strong>Note:</strong> Configuration is saved per project. eBird appear after 1st section, then every N sections (or before it, when Extra eBird is ticked).
+                <strong>Note:</strong> Configuration is saved per project. The first eBird comes after the section set in <strong>First eBird after section</strong> (1 = after the 1st section), then every N sections; Extra eBird adds one in front of the first section.
+                <strong>Streamer types</strong> below override these settings for the streamers they are assigned to.
                 If streamers differ in length, set this to the usual count and use <strong>Sections override</strong> in Per-Streamer Deployment Configuration below.
               </p>
             </div>
             
+            <!-- Streamer Types (tied to active project) -->
+            <div class="streamer-types-section section-divider" id="streamer-types-section" style="display: none;">
+              <h3 class="section-heading">🧬 Streamer Types <span id="streamer-types-project-label" class="text-muted font-normal"></span></h3>
+              <p class="info-text-sm">
+                Named streamer layouts (for example GS1 and GS2). Assign a type to a streamer in the deployment cards below;
+                streamers without a type use the project settings above.
+              </p>
+              <div class="actions mt-8">
+                <button type="button" class="btn btn-secondary superuser-only hidden" id="btn-add-streamer-type">➕ Add Type</button>
+              </div>
+              <div class="table-wrapper mt-8">
+                <table class="table streamer-types-table" id="streamer-types-table">
+                  <thead>
+                    <tr>
+                      <th>Colour</th>
+                      <th>Name</th>
+                      <th>Section length</th>
+                      <th>Channels per section</th>
+                      <th>EB every N sections</th>
+                      <th>First EB after section</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody id="streamer-types-body"></tbody>
+                </table>
+              </div>
+            </div>
+
             <!-- Per-Streamer Deployment Configuration -->
             <div class="streamer-deployment-section section-divider" id="streamer-deployment-section" style="display: none;">
               <div class="streamer-deployment-panel">
@@ -172,6 +202,7 @@
                 </h3>
                 <p class="info-text-sm">
                   Configure individual deployment dates, coating status, and optional section counts for each streamer.
+                  <strong>Type</strong> and <strong>Front eBird</strong> set the streamer's layout; leave them on the project setting unless this streamer differs.
                   Streamers without specific configuration will show as "Default".
                 </p>
                 <p class="info-text-sm mt-8">
@@ -488,6 +519,63 @@
       <div class="modal-footer modal-footer-delete">
         <button class="btn btn-secondary" id="btn-clear-one-deployment-cancel">Cancel</button>
         <button class="btn btn-danger" id="btn-clear-one-deployment-confirm">Clear</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add / Edit Streamer Type Modal -->
+  <div id="streamer-type-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="streamer-type-modal-title">
+    <div class="modal-overlay"></div>
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3 id="streamer-type-modal-title">Add Streamer Type</h3>
+        <button class="modal-close" id="btn-streamer-type-close" aria-label="Close dialog">×</button>
+      </div>
+      <form id="streamer-type-form" class="modal-body streamer-type-form" autocomplete="off" novalidate>
+        <div class="form-group">
+          <label for="streamer-type-name">Name</label>
+          <input type="text" id="streamer-type-name" class="input-full" maxlength="20" placeholder="e.g. GS1">
+        </div>
+        <div class="grid grid-2">
+          <label>Section length (m) <input type="number" id="streamer-type-sectionLength" min="1" step="1"></label>
+          <label>Channels per section <input type="number" id="streamer-type-channelsPerSection" min="1" step="1"></label>
+          <label>EB every N sections <input type="number" id="streamer-type-moduleFrequency" min="1" step="1"></label>
+          <label>First EB after section <input type="number" id="streamer-type-moduleFirstAfter" min="1" step="1"></label>
+        </div>
+        <div class="form-group mt-12">
+          <span class="streamer-type-colour-label">Colour</span>
+          <div class="streamer-type-swatches" id="streamer-type-swatches" role="group" aria-label="Type colour"></div>
+        </div>
+        <p id="streamer-type-form-error" class="error-text-md" role="alert"></p>
+        <button type="submit" class="hidden" aria-hidden="true" tabindex="-1"></button>
+      </form>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" id="btn-streamer-type-cancel">Cancel</button>
+        <button type="button" class="btn btn-primary" id="btn-streamer-type-save">Add Type</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Streamer Types Confirmation Modal (delete type, type / front eBird change) -->
+  <div id="streamer-types-confirm-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="streamer-types-confirm-title">
+    <div class="modal-overlay"></div>
+    <div class="modal-content modal-delete">
+      <div class="modal-header modal-header-delete">
+        <h3 id="streamer-types-confirm-title">Confirm</h3>
+        <button class="modal-close" id="btn-streamer-types-confirm-close" aria-label="Close dialog">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="delete-warning">
+          <div class="warning-icon">⚠️</div>
+          <div class="warning-text">
+            <strong id="streamer-types-confirm-message"></strong>
+            <span id="streamer-types-confirm-detail"></span>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer modal-footer-delete">
+        <button class="btn btn-secondary" id="btn-streamer-types-confirm-cancel">Cancel</button>
+        <button class="btn btn-danger" id="btn-streamer-types-confirm-ok">Confirm</button>
       </div>
     </div>
   </div>

@@ -2534,6 +2534,55 @@
   margin-right: 4px;
 }
 
+/* Streamer types card */
+.streamer-types-table td,
+.streamer-types-table th {
+  vertical-align: middle;
+}
+
+.streamer-type-name {
+  font-weight: 600;
+}
+
+.streamer-type-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.streamer-type-swatch {
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  border: 1px solid rgba(0, 0, 0, 0.15);
+  vertical-align: middle;
+}
+
+.streamer-type-swatches {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+.streamer-type-swatch-btn {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  cursor: pointer;
+}
+
+.streamer-type-swatch-btn.selected {
+  outline: 3px solid #111827;
+  outline-offset: 2px;
+}
+
+.streamer-type-colour-label {
+  font-size: 13px;
+  font-weight: 500;
+}
+
 .streamer-deployment-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
