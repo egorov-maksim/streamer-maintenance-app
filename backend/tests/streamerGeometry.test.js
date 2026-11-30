@@ -147,4 +147,26 @@ describe("streamer deployments type and EB-front", () => {
   it("rejects a non-integer streamerTypeId with 400", async () => {
     expect((await put({ 2: { streamerTypeId: "abc" } })).status).toBe(400);
   });
+
+  it("keeps type and ebFront when the keys are omitted from a PUT", async () => {
+    const t = await createStreamerType(p, gs2);
+    await put({ 2: { streamerTypeId: t.id, ebFront: true } });
+    expect((await put({ 2: { deploymentDate: "2026-02-02" } })).status).toBe(200);
+    expect((await get()).body[2]).toMatchObject({ deploymentDate: "2026-02-02", streamerTypeId: t.id, ebFront: true });
+  });
+
+  it("clears each key independently when sent as null", async () => {
+    const t = await createStreamerType(p, gs2);
+    await put({ 2: { streamerTypeId: t.id, ebFront: true } });
+    await put({ 2: { streamerTypeId: null } });
+    expect((await get()).body[2]).toMatchObject({ streamerTypeId: null, ebFront: true });
+    await put({ 2: { ebFront: null } });
+    expect((await get()).body[2]).toMatchObject({ streamerTypeId: null, ebFront: null });
+  });
+
+  it("rejects loosely typed ebFront and streamerTypeId with 400", async () => {
+    expect((await put({ 2: { ebFront: "false" } })).status).toBe(400);
+    expect((await put({ 2: { streamerTypeId: true } })).status).toBe(400);
+    expect((await put({ 2: { streamerTypeId: "7" } })).status).toBe(400);
+  });
 });

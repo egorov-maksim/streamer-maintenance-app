@@ -462,10 +462,13 @@ function createProjectsRouter(authMiddleware, superUserOnly) {
         if (sectionsVal !== null && (Number.isNaN(sectionsVal) || sectionsVal < 1)) {
           return sendError(res, 400, `Invalid sections_per_cable for streamer ${streamerId}: must be a positive integer`);
         }
+        // Absent key keeps the stored value, null clears it, a value sets it.
+        const hasType = "streamer_type_id" in data;
+        const hasEbFront = "eb_front" in data;
         let typeIdVal = null;
-        if (data.streamer_type_id != null) {
-          typeIdVal = Number(data.streamer_type_id);
-          if (!Number.isInteger(typeIdVal)) {
+        if (hasType && data.streamer_type_id !== null) {
+          typeIdVal = data.streamer_type_id;
+          if (typeof typeIdVal !== "number" || !Number.isInteger(typeIdVal)) {
             return sendError(res, 400, `Invalid streamer_type_id for streamer ${streamerId}: must be an integer or null`);
           }
           const type = await getAsync("SELECT id FROM streamer_types WHERE id = ? AND project_id = ?", [typeIdVal, id]);
@@ -473,14 +476,20 @@ function createProjectsRouter(authMiddleware, superUserOnly) {
             return sendError(res, 400, `Streamer type ${typeIdVal} does not belong to this project (streamer ${streamerId})`);
           }
         }
-        const ebFrontVal = data.eb_front == null ? null : data.eb_front ? 1 : 0;
+        let ebFrontVal = null;
+        if (hasEbFront && data.eb_front !== null) {
+          if (data.eb_front === true || data.eb_front === 1) ebFrontVal = 1;
+          else if (data.eb_front === false || data.eb_front === 0) ebFrontVal = 0;
+          else return sendError(res, 400, `Invalid eb_front for streamer ${streamerId}: must be true, false or null`);
+        }
         await runAsync(
           `INSERT INTO streamer_deployments (project_id, streamer_id, deployment_date, is_coated, sections_per_cable, streamer_type_id, eb_front)
          VALUES (?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(project_id, streamer_id)
          DO UPDATE SET deployment_date = excluded.deployment_date, is_coated = excluded.is_coated, sections_per_cable = excluded.sections_per_cable,
-           streamer_type_id = excluded.streamer_type_id, eb_front = excluded.eb_front`,
-          [id, streamerId, deploymentDate, isCoatedVal, sectionsVal, typeIdVal, ebFrontVal]
+           streamer_type_id = CASE WHEN ? THEN excluded.streamer_type_id ELSE streamer_deployments.streamer_type_id END,
+           eb_front = CASE WHEN ? THEN excluded.eb_front ELSE streamer_deployments.eb_front END`,
+          [id, streamerId, deploymentDate, isCoatedVal, sectionsVal, typeIdVal, ebFrontVal, hasType ? 1 : 0, hasEbFront ? 1 : 0]
         );
       }
       res.json({ success: true });
