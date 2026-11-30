@@ -5,10 +5,10 @@
 
 import { safeGet, setStatus } from "./js/ui.js";
 import { config, getActiveProject } from "./js/state.js";
-import { formatAS, formatSectionLabel, eventDistance, fmtKm, formatEB, getEBRangeForEvent, getEffectiveSectionsPerCable } from "./js/streamer-utils.js";
+import { formatAS, formatSectionLabel, eventDistance, fmtKm, formatEB, getEBRangeForEvent, getEffectiveSectionsPerCable, getStreamerGeometry } from "./js/streamer-utils.js";
 import { getAuthHeaders } from "./js/api.js";
 import { openModal, closeModal } from "./js/modals.js";
-import { buildPdfModulePositions } from "./js/heatmap-layout.js";
+import { groupLayouts, buildPdfLayoutStrips, PDF_EB_STRIP_WIDTH } from "./js/heatmap-layout.js";
 import { loadHeatmapLegendPrefs, scrapingAgeStyle, rmsToColor } from "./js/heatmap-legend.js";
 
 function parseRgbOrHex(cssColor) {
@@ -394,6 +394,46 @@ async function generatePDFReport({
 }
 
 /**
+ * EB label strips for the heatmap pages: one per distinct streamer layout (project default first).
+ * Project without types gives a single strip, identical to the project-wide layout.
+ */
+function computePdfLayoutStrips(numCables, maxSectionsPerCable, totalSections) {
+  const defaultGeometry = getStreamerGeometry(0, { ...config, streamerGeometry: null });
+  const entries = [];
+  for (let streamerId = 1; streamerId <= numCables; streamerId++) {
+    entries.push({ streamerId, geometry: getStreamerGeometry(streamerId) });
+  }
+  const groups = groupLayouts(entries, defaultGeometry);
+  if (groups.length === 0) {
+    groups.push({ label: 'CH', geometry: defaultGeometry, sectionCount: maxSectionsPerCable, streamerIds: [] });
+  }
+  return buildPdfLayoutStrips(groups, totalSections);
+}
+
+/**
+ * Label-only EB strips for every layout after the first one (no separator lines), each headed by
+ * its type name.
+ */
+function drawExtraEbStrips(doc, strips, baseX, startY, cellHeight) {
+  if (strips.length < 2) return;
+  doc.setFontSize(6);
+  doc.setTextColor(0, 0, 0);
+  for (const strip of strips.slice(1)) {
+    const x = baseX + strip.offsetX;
+    doc.text(strip.header, x, startY - 4.5, { align: 'left' });
+    for (let s = 0; s < strip.modulesBySection.length; s++) {
+      const moduleNum = strip.modulesBySection[s];
+      if (moduleNum) {
+        doc.text(formatEB(moduleNum), x, startY + s * cellHeight + cellHeight / 2 + 1, { align: 'left' });
+      }
+    }
+    if (strip.frontModuleNum) {
+      doc.text(formatEB(strip.frontModuleNum), x, startY - 0.8, { align: 'left' });
+    }
+  }
+}
+
+/**
  * Helper: Add heatmap page with HORIZONTAL orientation
  * Cables as columns (RIGHT TO LEFT: S12, S11... S2, S1)
  * Sections as rows (AS01-AS107 down left)
@@ -413,12 +453,13 @@ async function addHeatmapPage(doc, lastCleaned, title) {
     ? Math.max(sectionsPerCable, ...Object.values(overrides))
     : sectionsPerCable;
   const totalSections = maxSectionsPerCable + tailSections;
+  const layoutStrips = computePdfLayoutStrips(numCables, maxSectionsPerCable, totalSections);
 
   // Calculate dimensions for horizontal layout (landscape)
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
   const leftMargin = 20; // Space for section labels (AS01, AS02, etc.)
-  const rightMargin = 35; // Space for EB range labels
+  const rightMargin = 35 + (layoutStrips.length - 1) * PDF_EB_STRIP_WIDTH; // Space for EB range labels (one extra strip per further layout)
   const topMargin = yPos + 5;
   const bottomMargin = 25; // Space for legend
 
@@ -437,14 +478,8 @@ async function addHeatmapPage(doc, lastCleaned, title) {
   const startY = topMargin + 8; // Space for cable labels
 
   // Pre-compute EB module positions per section (based on max sections across all streamers)
-  const moduleFreq = config.moduleFrequency || 4;
   const legendPrefs = loadHeatmapLegendPrefs();
-  const { modulesBySection, separatorRows, frontModuleNum } = buildPdfModulePositions({
-    moduleFreq,
-    maxSections: maxSectionsPerCable,
-    totalSections,
-    ebFront: Boolean(config.ebFront),
-  });
+  const { modulesBySection, separatorRows, frontModuleNum } = layoutStrips[0];
 
   // Inactive cell fill — light grey, used for sections beyond a streamer's effective length
   const inactiveFill = { r: 240, g: 240, b: 240 };
@@ -529,6 +564,8 @@ async function addHeatmapPage(doc, lastCleaned, title) {
     doc.setTextColor(0, 0, 0);
     doc.text(formatEB(frontModuleNum), startX + heatmapWidth + 3, startY - 0.8, { align: 'left' });
   }
+
+  drawExtraEbStrips(doc, layoutStrips, startX + heatmapWidth + 3, startY, cellHeight);
 
   // Bold horizontal lines below even EB starts only (EB02, EB04, …); odd EBs have no separator.
   const ebSepEndX = startX + heatmapWidth + 18;
@@ -624,12 +661,13 @@ async function addNoiseHeatmapPage(doc, noiseData, title) {
     ? Math.max(sectionsPerCable, ...Object.values(overrides))
     : sectionsPerCable;
   const totalSections = maxSectionsPerCable + tailSections;
+  const layoutStrips = computePdfLayoutStrips(numCables, maxSectionsPerCable, totalSections);
 
   // Calculate dimensions for horizontal layout (landscape)
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
   const leftMargin = 20; // Space for section labels (AS01, AS02, etc.)
-  const rightMargin = 35; // Space for EB range labels
+  const rightMargin = 35 + (layoutStrips.length - 1) * PDF_EB_STRIP_WIDTH; // Space for EB range labels (one extra strip per further layout)
   const topMargin = yPos + 5;
   const bottomMargin = 25; // Space for legend
 
@@ -648,13 +686,7 @@ async function addNoiseHeatmapPage(doc, noiseData, title) {
   const startY = topMargin + 8; // Space for cable labels
 
   // Pre-compute EB module positions per section (based on max sections across all streamers)
-  const moduleFreq = config.moduleFrequency || 4;
-  const { modulesBySection, separatorRows, frontModuleNum } = buildPdfModulePositions({
-    moduleFreq,
-    maxSections: maxSectionsPerCable,
-    totalSections,
-    ebFront: Boolean(config.ebFront),
-  });
+  const { modulesBySection, separatorRows, frontModuleNum } = layoutStrips[0];
 
   // Inactive cell fill — light grey, used for sections beyond a streamer's effective length
   const inactiveFill = { r: 240, g: 240, b: 240 };
@@ -730,6 +762,8 @@ async function addNoiseHeatmapPage(doc, noiseData, title) {
     doc.setTextColor(0, 0, 0);
     doc.text(formatEB(frontModuleNum), startX + heatmapWidth + 3, startY - 0.8, { align: 'left' });
   }
+
+  drawExtraEbStrips(doc, layoutStrips, startX + heatmapWidth + 3, startY, cellHeight);
 
   // Bold horizontal lines at even EB boundaries (match age heatmap separators).
   const ebSepEndX = startX + heatmapWidth + 18;

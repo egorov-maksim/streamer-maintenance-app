@@ -1,4 +1,4 @@
-import { buildPdfModulePositions, getModuleLayout } from "../../public/js/heatmap-layout.js";
+import { buildPdfModulePositions, getModuleLayout, buildPdfLayoutStrips, PDF_EB_STRIP_WIDTH } from "../../public/js/heatmap-layout.js";
 
 // Frozen copy of the PDF computations as of commit 0e5c85d (pdf-generator.js ~438-457 and ~536-545).
 // Deliberate pin for everything EXCEPT the closing label: that one used floor((max-1)/freq)+1, one lower
@@ -107,5 +107,34 @@ describe("buildPdfModulePositions with firstAfter", () => {
     expect(modulesBySection[4]).toBe(2);
     expect(modulesBySection[99]).toBe(34);
     expect(modulesBySection.filter((n) => n !== null)).toHaveLength(34);
+  });
+});
+
+describe("buildPdfLayoutStrips", () => {
+  const def = { moduleFrequency: 4, moduleFirstAfter: 1, ebFront: false };
+  const gs2 = { moduleFrequency: 3, moduleFirstAfter: 3, ebFront: false };
+
+  it("single group equals the project-wide positions", () => {
+    const [strip] = buildPdfLayoutStrips([{ label: "CH", geometry: def, sectionCount: 20 }], 25);
+    expect(strip.offsetX).toBe(0);
+    expect(strip.modulesBySection).toEqual(
+      buildPdfModulePositions({ moduleFreq: 4, maxSections: 20, totalSections: 25 }).modulesBySection
+    );
+  });
+
+  it("adds one strip per further group, offset and headed without the CH prefix", () => {
+    const strips = buildPdfLayoutStrips(
+      [
+        { label: "CH", geometry: def, sectionCount: 20 },
+        { label: "CH GS2", geometry: gs2, sectionCount: 20 },
+        { label: "CH GS2 (front eBird)", geometry: { ...gs2, ebFront: true }, sectionCount: 20 },
+      ],
+      25
+    );
+    expect(strips.map((s) => s.header)).toEqual(["", "GS2", "GS2 (front eBird)"]);
+    expect(strips.map((s) => s.offsetX)).toEqual([0, PDF_EB_STRIP_WIDTH, 2 * PDF_EB_STRIP_WIDTH]);
+    // 1-based moduleFirstAfter 3 -> first EB after section index 2
+    expect(strips[1].modulesBySection[2]).toBe(1);
+    expect(strips[2].frontModuleNum).toBe(1);
   });
 });

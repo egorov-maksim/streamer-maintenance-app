@@ -148,6 +148,35 @@ export function groupLayouts(entries, defaultGeometry) {
   return list;
 }
 
+/** Width in mm of one EB label strip on the PDF heatmap pages. */
+export const PDF_EB_STRIP_WIDTH = 18;
+
+/**
+ * EB label strips for the PDF heatmap pages, one per layout group (see groupLayouts). The first strip
+ * is the one drawn with bold separators; every further strip is label-only and sits one
+ * PDF_EB_STRIP_WIDTH further right, headed by the group's type name (label without the "CH " prefix).
+ *
+ * @param {Array<{label: string, geometry: Object, sectionCount: number}>} groups
+ * @param {number} totalSections - rows of the PDF grid (sections + tails)
+ * @returns {Array<{header: string, offsetX: number, modulesBySection: Array<number|null>, separatorRows: number[], frontModuleNum: number|null}>}
+ */
+export function buildPdfLayoutStrips(groups, totalSections) {
+  return groups.map((group, index) => {
+    const g = group.geometry;
+    return {
+      header: String(group.label || "").replace(/^CH\s*/, ""),
+      offsetX: index * PDF_EB_STRIP_WIDTH,
+      ...buildPdfModulePositions({
+        moduleFreq: g.moduleFrequency || 4,
+        maxSections: group.sectionCount,
+        totalSections,
+        ebFront: Boolean(g.ebFront),
+        firstAfter: (g.moduleFirstAfter ?? 1) - 1,
+      }),
+    };
+  });
+}
+
 /**
  * Rows of the channel reference column in cable order.
  * firstAfter is 0-based.
