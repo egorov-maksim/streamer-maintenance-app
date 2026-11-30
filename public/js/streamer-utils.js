@@ -10,7 +10,8 @@ export function sectionCount(evt) {
 }
 
 export function eventDistance(evt) {
-  return sectionCount(evt) * (config?.sectionLength || 1);
+  const eventConfig = getConfigForProject(evt.projectNumber);
+  return sectionCount(evt) * (getStreamerGeometry(evt.streamerId, eventConfig).sectionLength || 1);
 }
 
 export function ageBucket(days) {
@@ -27,8 +28,9 @@ export function fmtKm(meters) {
   return `${(meters / 1000).toFixed(1)} km`;
 }
 
-export function getChannelRange(sectionIndex) {
-  const channelsPerSection = config?.channelsPerSection;
+export function getChannelRange(sectionIndex, streamerId = null) {
+  const channelsPerSection =
+    streamerId != null ? getStreamerGeometry(streamerId).channelsPerSection : config?.channelsPerSection;
   const startChannel = sectionIndex * channelsPerSection + 1;
   const endChannel = startChannel + channelsPerSection - 1;
   return `Ch ${startChannel}–${endChannel}`;
@@ -72,44 +74,56 @@ export function formatEB(num) {
  * Returns "—" for tail sections (startSection >= sectionsPerCable).
  * @param {number} startSection - 0-based start section index
  * @param {number} endSection - 0-based end section index
- * @param {Object} cfg - config with moduleFrequency, sectionsPerCable and ebFront
+ * @param {Object} cfg - config with moduleFrequency, sectionsPerCable, ebFront and moduleFirstAfter (1-based, default 1)
+ * @param {number|null} [streamerId] - when given, that streamer's geometry (type or override) replaces the project fields
  * @returns {string}
  */
-export function getEBRangeForSectionRange(startSection, endSection, cfg) {
-  const moduleFreq = cfg?.moduleFrequency || 4;
-  const sectionsPerCable = cfg?.sectionsPerCable || 107;
+export function getEBRangeForSectionRange(startSection, endSection, cfg, streamerId = null) {
+  const geometry = streamerId != null ? getStreamerGeometry(streamerId, cfg) : null;
+  const moduleFreq = (geometry ? geometry.moduleFrequency : cfg?.moduleFrequency) || 4;
+  const sectionsPerCable = (geometry ? geometry.sectionsPerCable : cfg?.sectionsPerCable) || 107;
+  const ebFront = Boolean(geometry ? geometry.ebFront : cfg?.ebFront);
+  const firstAfter = Math.max(0, ((geometry ? geometry.moduleFirstAfter : cfg?.moduleFirstAfter) ?? 1) - 1);
 
   if (startSection >= sectionsPerCable || endSection >= sectionsPerCable) {
     return "—";
   }
 
-  const allModules = getModuleLayout(sectionsPerCable, moduleFreq, Boolean(cfg?.ebFront));
+  const allModules = getModuleLayout(sectionsPerCable, moduleFreq, ebFront, firstAfter);
 
-  // A module sits at or before section 0 and a closing module sits at the last active section,
-  // so a module always exists on both sides of a range within the active sections. With a front
-  // eBird the module in front must lie strictly in front of the start (AS01 alone is "EB02 – EB01").
-  const frontLimit = cfg?.ebFront ? startSection - 1 : startSection;
-  const before = allModules
-    .filter((m) => m.afterSection <= frontLimit)
-    .sort((a, b) => b.afterSection - a.afterSection)[0];
-  const after = allModules
-    .filter((m) => m.afterSection >= endSection)
-    .sort((a, b) => a.afterSection - b.afterSection)[0];
+  // Same rule as backend calculateEBRange. With a front eBird the module in front must lie strictly
+  // in front of the start (AS01 alone is "EB02 – EB01"). When no module lies at or before the start
+  // (first EB set further back) the first module is used as `before`.
+  const frontLimit = ebFront ? startSection - 1 : startSection;
+  const before =
+    allModules
+      .filter((m) => m.afterSection <= frontLimit)
+      .sort((a, b) => b.afterSection - a.afterSection)[0] || allModules[0];
+  const after =
+    allModules
+      .filter((m) => m.afterSection >= endSection)
+      .sort((a, b) => a.afterSection - b.afterSection)[0] || allModules[allModules.length - 1];
 
   if (before.num === after.num) return formatEB(before.num);
   return `${formatEB(Math.max(before.num, after.num))} – ${formatEB(Math.min(before.num, after.num))}`;
 }
 
 /**
- * EB range label for a logged event. Only the front-eBird flag is taken from the event's own
- * project (the layout is otherwise the active config's), so flag-off output is unchanged.
- * @param {Object} evt - event with sectionIndexStart, sectionIndexEnd and projectNumber
+ * EB range label for a logged event. For the active project the event's streamer geometry applies;
+ * for other projects only the project's front-eBird flag and first-EB position are taken (the layout
+ * is otherwise the active config's).
+ * @param {Object} evt - event with streamerId, sectionIndexStart, sectionIndexEnd and projectNumber
  * @param {Object} cfg - active config
  * @returns {string}
  */
 export function getEBRangeForEvent(evt, cfg) {
-  const ebFront = Boolean(getConfigForProject(evt.projectNumber)?.ebFront);
-  return getEBRangeForSectionRange(evt.sectionIndexStart, evt.sectionIndexEnd, { ...cfg, ebFront });
+  const eventConfig = getConfigForProject(evt.projectNumber);
+  if (evt.streamerId != null && eventConfig?.streamerGeometry) {
+    return getEBRangeForSectionRange(evt.sectionIndexStart, evt.sectionIndexEnd, { ...cfg, streamerGeometry: eventConfig.streamerGeometry }, evt.streamerId);
+  }
+  const ebFront = Boolean(eventConfig?.ebFront);
+  const moduleFirstAfter = eventConfig?.moduleFirstAfter ?? cfg?.moduleFirstAfter;
+  return getEBRangeForSectionRange(evt.sectionIndexStart, evt.sectionIndexEnd, { ...cfg, ebFront, moduleFirstAfter });
 }
 
 /**
@@ -118,11 +132,13 @@ export function getEBRangeForEvent(evt, cfg) {
  * @param {number} startSection - 0-based start section index
  * @param {number} endSection - 0-based end section index
  * @param {Object} cfg - config with channelsPerSection and sectionsPerCable
+ * @param {number|null} [streamerId] - when given, that streamer's channelsPerSection and sectionsPerCable apply
  * @returns {string}
  */
-export function getChannelRangeForSectionRange(startSection, endSection, cfg) {
-  const channelsPerSection = cfg?.channelsPerSection || 8;
-  const sectionsPerCable = cfg?.sectionsPerCable || 107;
+export function getChannelRangeForSectionRange(startSection, endSection, cfg, streamerId = null) {
+  const geometry = streamerId != null ? getStreamerGeometry(streamerId, cfg) : null;
+  const channelsPerSection = (geometry ? geometry.channelsPerSection : cfg?.channelsPerSection) || 8;
+  const sectionsPerCable = (geometry ? geometry.sectionsPerCable : cfg?.sectionsPerCable) || 107;
 
   if (startSection >= sectionsPerCable || endSection >= sectionsPerCable) {
     return "—";
@@ -145,6 +161,7 @@ export function getConfigForProject(projectNumber) {
         sectionsPerCable: project.sectionsPerCable || config.sectionsPerCable,
         sectionLength: project.sectionLength || config.sectionLength,
         moduleFrequency: project.moduleFrequency || config.moduleFrequency,
+        moduleFirstAfter: project.moduleFirstAfter ?? 1,
         channelsPerSection: project.channelsPerSection || config.channelsPerSection,
         useRopeForTail:
           project.useRopeForTail !== null && project.useRopeForTail !== undefined
@@ -153,6 +170,8 @@ export function getConfigForProject(projectNumber) {
         ebFront: project.ebFront === true || project.ebFront === 1,
         suggestedCleaningThresholdDays: project.suggestedCleaningThresholdDays ?? 10,
         sectionsPerCableOverrides: isActiveProject ? (config?.sectionsPerCableOverrides || {}) : {},
+        // Per-streamer geometry from GET /api/config is only valid for the active project.
+        streamerGeometry: isActiveProject ? (config?.streamerGeometry || {}) : undefined,
       };
     }
   }
@@ -169,6 +188,29 @@ export function getConfigForProject(projectNumber) {
 export function getEffectiveSectionsPerCable(streamerId, cfg = config) {
   const overrides = cfg?.sectionsPerCableOverrides || {};
   return overrides[streamerId] ?? cfg?.sectionsPerCable ?? 107;
+}
+
+/**
+ * Geometry of one streamer: its type (or per-streamer override) from cfg.streamerGeometry, else the
+ * project defaults built from cfg. moduleFirstAfter is 1-based here (pass moduleFirstAfter - 1 to getModuleLayout).
+ * @param {number} streamerId - 1-based streamer number
+ * @param {Object} [cfg] - config object (defaults to global config)
+ * @returns {{typeId: number|null, typeName: string|null, color: string|null, ebFront: boolean, sectionLength: number, moduleFrequency: number, moduleFirstAfter: number, channelsPerSection: number, sectionsPerCable: number}}
+ */
+export function getStreamerGeometry(streamerId, cfg = config) {
+  const typed = cfg?.streamerGeometry?.[streamerId];
+  if (typed) return typed;
+  return {
+    typeId: null,
+    typeName: null,
+    color: null,
+    ebFront: !!cfg?.ebFront,
+    sectionLength: cfg?.sectionLength,
+    moduleFrequency: cfg?.moduleFrequency,
+    moduleFirstAfter: cfg?.moduleFirstAfter ?? 1,
+    channelsPerSection: cfg?.channelsPerSection,
+    sectionsPerCable: getEffectiveSectionsPerCable(streamerId, cfg),
+  };
 }
 
 export function getSectionsPerCableWithTail(cfg = config, streamerId = null) {

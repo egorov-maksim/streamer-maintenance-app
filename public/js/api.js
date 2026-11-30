@@ -206,6 +206,33 @@ export async function deleteStreamerDeployment(projectId, streamerId) {
   );
 }
 
+export async function fetchStreamerTypes(projectId) {
+  return apiCall(`api/projects/${projectId}/streamer-types`);
+}
+
+export async function createStreamerType(projectId, body) {
+  return apiCall(`api/projects/${projectId}/streamer-types`, {
+    method: "POST",
+    body: JSON.stringify(body),
+    action: "create streamer type",
+  });
+}
+
+export async function updateStreamerType(projectId, typeId, body) {
+  return apiCall(`api/projects/${projectId}/streamer-types/${typeId}`, {
+    method: "PUT",
+    body: JSON.stringify(body),
+    action: "update streamer type",
+  });
+}
+
+export async function deleteStreamerType(projectId, typeId) {
+  return apiCall(`api/projects/${projectId}/streamer-types/${typeId}`, {
+    method: "DELETE",
+    action: "delete streamer type",
+  });
+}
+
 export async function cleanupStreamers(body) {
   return apiCall("api/cleanup-streamers", {
     method: "POST",
@@ -324,9 +351,10 @@ export async function fetchLastCleanedFiltered(params) {
 }
 
 // --- EB range ---
-export async function getEBRange(startSection, endSection) {
+export async function getEBRange(startSection, endSection, streamerId) {
+  const streamerParam = streamerId ? `&streamerId=${streamerId}` : "";
   const data = await apiCall(
-    `api/eb-range?start=${startSection}&end=${endSection}`
+    `api/eb-range?start=${startSection}&end=${endSection}${streamerParam}`
   );
   return data.ebRange || "-";
 }
