@@ -1328,6 +1328,23 @@
     background: rgba(59, 130, 246, 0.12);
   }
 
+  /* Streamer with a type: header coloured by the type colour (set inline as --hm-type-color). */
+  .hm-header.hm-header-typed,
+  .hm-col-label.hm-header.hm-header-typed:hover {
+    background: var(--hm-type-color);
+    color: #fff;
+  }
+
+  .hm-header.hm-header-typed:hover {
+    filter: brightness(0.9);
+  }
+
+  /* Channel column for a second layout, on the right-hand end of the vertical grid. */
+  .hm-col-channel.hm-col-channel-right {
+    border-right: none;
+    border-left: 2px solid var(--border);
+  }
+
   .streamer-header-tooltip {
     position: fixed;
     z-index: 10001;

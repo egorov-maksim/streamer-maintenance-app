@@ -85,6 +85,8 @@ import {
 import {
   shouldInsertModuleAfterSection,
   countHeatmapColumnRows,
+  groupLayouts,
+  buildChannelRefRows,
 } from "./js/heatmap-layout.js";
 import {
   loadDisabledMethods,
@@ -108,6 +110,7 @@ const getMaxSectionIndex = StreamerUtils.getMaxSectionIndex;
 const validateStreamerAndSections = StreamerUtils.validateStreamerAndSections;
 const getEBRangeForEvent = StreamerUtils.getEBRangeForEvent;
 const getEffectiveSectionsPerCable = StreamerUtils.getEffectiveSectionsPerCable;
+const getStreamerGeometry = StreamerUtils.getStreamerGeometry;
 
 /* ------------ Heatmap ------------ */
 /* ============================================================================
@@ -1311,27 +1314,50 @@ async function renderHeatmap(preloadedLastCleaned = null, preloadedDeployments =
     container.innerHTML = '';
 
 
-    const sectionsPerCable = config.sectionsPerCable;
     const cableCount = config.numCables;
-    const moduleFreq = config.moduleFrequency;
-    const ebFront = !!config.ebFront;
-    const channelsPerSection = config.channelsPerSection;
     const useTailSections = !config.useRopeForTail;
     const tailSections = useTailSections ? 5 : 0;
 
-    // Determine maximum section count across all streamers (project default or any override)
-    const overrides = config.sectionsPerCableOverrides || {};
-    const maxSectionsPerCable = Object.values(overrides).length > 0
-      ? Math.max(sectionsPerCable, ...Object.values(overrides))
-      : sectionsPerCable;
+    // Each streamer carries its own geometry (type or project defaults): EB spacing, first EB,
+    // front EB and channels per section. geometry.moduleFirstAfter is 1-based; the layout
+    // helpers take it 0-based.
+    const geometryById = new Map();
+    for (let streamerId = 1; streamerId <= cableCount; streamerId++) {
+      geometryById.set(streamerId, getStreamerGeometry(streamerId));
+    }
+    const firstAfterOf = (g) => (g.moduleFirstAfter ?? 1) - 1;
+    const columnRowsOf = (sectionCount, g) =>
+      countHeatmapColumnRows(sectionCount, g.moduleFrequency, tailSections, g.ebFront, firstAfterOf(g));
 
-    // Compute actual EB module cell count to match rendering logic:
-    // – always 1 at the first section
-    // – 1 at every section where (sectionNumber-1) % moduleFreq === 0 and sectionNumber > 1
-    // – always 1 at the last section (if not already a regular)
-    const lastSectionIsRegular = (maxSectionsPerCable - 1) % moduleFreq === 0;
-    const modulesCount = 1 + Math.floor((maxSectionsPerCable - 1) / moduleFreq) + (lastSectionIsRegular ? 0 : 1) + (ebFront ? 1 : 0);
-    const totalRows = maxSectionsPerCable + modulesCount + tailSections;
+    // Geometry a streamer without type or override gets; its layout keeps the left "CH" column.
+    const defaultGeometry = getStreamerGeometry(0, { ...config, streamerGeometry: null });
+    const layoutGroups = groupLayouts(
+      [...geometryById].map(([streamerId, geometry]) => ({ streamerId, geometry })),
+      defaultGeometry
+    );
+    if (layoutGroups.length === 0) {
+      layoutGroups.push({ label: 'CH', geometry: defaultGeometry, sectionCount: config.sectionsPerCable || 0, streamerIds: [] });
+    }
+
+    // Grid length is the longest streamer (own sections, own EB cells, tails).
+    const totalRows = Math.max(
+      0,
+      ...[...geometryById].map(([streamerId, g]) => columnRowsOf(getEffectiveSectionsPerCable(streamerId), g)),
+      ...layoutGroups.map((group) => columnRowsOf(group.sectionCount, group.geometry))
+    );
+
+    // Type colour on the streamer header (label text stays S<n>); typeless streamers keep today's look.
+    const applyTypeHeaderColor = (labelEl, g) => {
+      if (g.typeId == null || !g.color) return;
+      labelEl.classList.add('hm-header-typed');
+      labelEl.style.setProperty('--hm-type-color', g.color);
+    };
+    // The extra channel column/row label doubles as the type's colour legend.
+    const applyChannelLabelColor = (labelEl, group, index) => {
+      if (index === 0 || group.geometry.typeId == null || !group.geometry.color) return;
+      labelEl.style.setProperty('background', group.geometry.color, 'important');
+      labelEl.style.color = '#fff';
+    };
 
     const orientation = getHeatmapOrientation();
     const wrapper = document.createElement('div');
@@ -1367,13 +1393,16 @@ async function renderHeatmap(preloadedLastCleaned = null, preloadedDeployments =
       // Helper: append the interleaved section/EB/tail cells for a single row.
       // sectionCount is the active section count for this row (determines loop bound
       // and last-EB placement). Returns total data cells appended (for gridTemplateColumns).
-      function buildRowCells(row, cellFactory, sectionCount) {
-        if (ebFront) row.appendChild(cellFactory('module', -1, 1, null));
-        let moduleNum = ebFront ? 2 : 1;
+      // g is the row's geometry (EB spacing, first EB, front EB).
+      function buildRowCells(row, cellFactory, sectionCount, g) {
+        const moduleFreq = g.moduleFrequency;
+        const firstAfter = firstAfterOf(g);
+        if (g.ebFront) row.appendChild(cellFactory('module', -1, 1, null));
+        let moduleNum = g.ebFront ? 2 : 1;
         for (let s = 0; s < sectionCount; s++) {
           row.appendChild(cellFactory('section', s, null, null));
 
-          if (shouldInsertModuleAfterSection(s + 1, sectionCount, moduleFreq)) {
+          if (shouldInsertModuleAfterSection(s + 1, sectionCount, moduleFreq, firstAfter)) {
             row.appendChild(cellFactory('module', s, moduleNum, null));
             moduleNum++;
           }
@@ -1381,38 +1410,44 @@ async function renderHeatmap(preloadedLastCleaned = null, preloadedDeployments =
         for (let t = 0; t < tailSections; t++) {
           row.appendChild(cellFactory('tail', null, null, t));
         }
-        return countHeatmapColumnRows(sectionCount, moduleFreq, tailSections, ebFront);
+        return columnRowsOf(sectionCount, g);
       }
 
-      // CH row — channel range labels per section column (horizontal has no SEC row)
-      const chRow = document.createElement('div');
-      chRow.className = 'hm-row hm-row-ch';
-      chRow.style.gridTemplateColumns = maxColTemplate;
+      // CH row — channel range labels per section column (horizontal has no SEC row).
+      // One row per layout: the first above the streamers, the others below them.
+      const buildChRow = (group, index) => {
+        const channelsPerSection = group.geometry.channelsPerSection;
+        const chRow = document.createElement('div');
+        chRow.className = 'hm-row hm-row-ch';
+        chRow.style.gridTemplateColumns = maxColTemplate;
 
-      const chCorner = document.createElement('div');
-      chCorner.className = 'hm-row-label';
-      chCorner.textContent = 'CH';
-      chRow.appendChild(chCorner);
+        const chCorner = document.createElement('div');
+        chCorner.className = 'hm-row-label';
+        chCorner.textContent = group.label;
+        applyChannelLabelColor(chCorner, group, index);
+        chRow.appendChild(chCorner);
 
-      buildRowCells(chRow, (type, s, _modNum, tailIdx) => {
-        const cell = document.createElement('div');
-        if (type === 'section') {
-          cell.className = 'hm-vcell hm-channel-ref hm-ch-range';
-          const startCh = s * channelsPerSection + 1;
-          const endCh = startCh + channelsPerSection - 1;
-          cell.textContent = `${startCh}-${endCh}`;
-          cell.title = `Channels ${startCh}–${endCh}`;
-        } else if (type === 'module') {
-          cell.className = 'hm-vcell hm-module-row';
-          cell.textContent = '—';
-        } else {
-          cell.className = 'hm-vcell hm-channel-ref hm-tail-ref';
-          cell.textContent = '---';
-          cell.title = 'Tail Section (no channels)';
-        }
-        return cell;
-      }, maxSectionsPerCable);
-      wrapper.appendChild(chRow);
+        buildRowCells(chRow, (type, s, _modNum, tailIdx) => {
+          const cell = document.createElement('div');
+          if (type === 'section') {
+            cell.className = 'hm-vcell hm-channel-ref hm-ch-range';
+            const startCh = s * channelsPerSection + 1;
+            const endCh = startCh + channelsPerSection - 1;
+            cell.textContent = `${startCh}-${endCh}`;
+            cell.title = `Channels ${startCh}–${endCh}`;
+          } else if (type === 'module') {
+            cell.className = 'hm-vcell hm-module-row';
+            cell.textContent = '—';
+          } else {
+            cell.className = 'hm-vcell hm-channel-ref hm-tail-ref';
+            cell.textContent = '---';
+            cell.title = 'Tail Section (no channels)';
+          }
+          return cell;
+        }, group.sectionCount, group.geometry);
+        return chRow;
+      };
+      wrapper.appendChild(buildChRow(layoutGroups[0], 0));
 
       // One row per streamer (S1 up to highest); each row is only as wide as
       // its own active sections + EBs + tails — no inactive padding before tails.
@@ -1420,6 +1455,7 @@ async function renderHeatmap(preloadedLastCleaned = null, preloadedDeployments =
         const sections = lastCleaned[streamerId] || [];
         const deployment = deployments[streamerId] || {};
         const effectiveSections = getEffectiveSectionsPerCable(streamerId);
+        const geometry = geometryById.get(streamerId);
 
         const row = document.createElement('div');
         row.className = 'hm-row';
@@ -1430,6 +1466,7 @@ async function renderHeatmap(preloadedLastCleaned = null, preloadedDeployments =
         streamerLabel.dataset.streamerId = streamerId;
         streamerLabel.dataset.deploymentDate = deployment.deploymentDate || '';
         streamerLabel.dataset.isCoated = deployment.isCoated === true ? 'true' : deployment.isCoated === false ? 'false' : 'unknown';
+        applyTypeHeaderColor(streamerLabel, geometry);
         row.appendChild(streamerLabel);
 
         const cellCount = buildRowCells(row, (type, s, modNum, tailIdx) => {
@@ -1471,11 +1508,12 @@ async function renderHeatmap(preloadedLastCleaned = null, preloadedDeployments =
             cell.setAttribute('aria-label', `Streamer ${streamerId}, Tail ${formatSectionLabel(tailIdx, 'tail')}: ${tailAgeText}`);
           }
           return cell;
-        }, effectiveSections);
+        }, effectiveSections, geometry);
 
         row.style.gridTemplateColumns = `var(--hm-label-w, 40px) repeat(${cellCount}, var(--hm-cell-w, 52px))`;
         wrapper.appendChild(row);
       }
+      layoutGroups.slice(1).forEach((group, i) => wrapper.appendChild(buildChRow(group, i + 1)));
     } else {
       // Vertical layout (default): streamers as columns, sections as rows.
       // Use CSS grid with fr units so all columns always fill the container
@@ -1483,7 +1521,7 @@ async function renderHeatmap(preloadedLastCleaned = null, preloadedDeployments =
       wrapper.className = 'hm-grid-vertical';
       wrapper.style.width = '100%';
       wrapper.style.display = 'grid';
-      wrapper.style.gridTemplateColumns = `repeat(${cableCount + 1}, minmax(var(--hm-col-min, auto), 1fr))`;
+      wrapper.style.gridTemplateColumns = `repeat(${cableCount + layoutGroups.length}, minmax(var(--hm-col-min, auto), 1fr))`;
       wrapper.style.gap = '4px';
       wrapper.style.columnGap = '8px';
       // Signal cells to fill their column rather than using a fixed px width
@@ -1491,62 +1529,53 @@ async function renderHeatmap(preloadedLastCleaned = null, preloadedDeployments =
       wrapper.style.setProperty('--hm-cell-h', '32px');
 
 
-      // Channel reference column (CH)
-      const channelCol = document.createElement('div');
-      channelCol.className = 'hm-col hm-col-channel';
-      channelCol.style.gridTemplateRows = `36px repeat(${totalRows}, 32px)`;
+      // Channel reference column per layout: the first (project default when used) on the
+      // left, labelled "CH"; any other layout on the right, e.g. "CH GS2".
+      const buildChannelColumn = (group, index) => {
+        const g = group.geometry;
+        const channelCol = document.createElement('div');
+        channelCol.className = index === 0 ? 'hm-col hm-col-channel' : 'hm-col hm-col-channel hm-col-channel-right';
+        channelCol.style.gridTemplateRows = `36px repeat(${totalRows}, 32px)`;
 
-      const channelLabel = document.createElement('div');
-      channelLabel.className = 'hm-col-label hm-col-label-channel';
-      channelLabel.textContent = 'CH';
-      channelCol.appendChild(channelLabel);
+        const channelLabel = document.createElement('div');
+        channelLabel.className = 'hm-col-label hm-col-label-channel';
+        channelLabel.textContent = group.label;
+        applyChannelLabelColor(channelLabel, group, index);
+        channelCol.appendChild(channelLabel);
 
-      if (ebFront) {
-        const frontChannelCell = document.createElement('div');
-        frontChannelCell.className = 'hm-vcell hm-module-row';
-        frontChannelCell.textContent = '—';
-        channelCol.appendChild(frontChannelCell);
-      }
-
-      for (let s = 0; s < maxSectionsPerCable; s++) {
-        const channelCell = document.createElement('div');
-        channelCell.className = 'hm-vcell hm-channel-ref';
-        const startCh = s * channelsPerSection + 1;
-        const endCh = startCh + channelsPerSection - 1;
-        channelCell.textContent = `${startCh}-${endCh}`;
-        channelCell.title = `Channels ${startCh}–${endCh}`;
-        channelCol.appendChild(channelCell);
-
-        const sectionNumber = s + 1;
-        const isFirstModule = sectionNumber === 1;
-        const isRegularModule = sectionNumber > 1 && (sectionNumber - 1) % moduleFreq === 0;
-        const isLastModule = sectionNumber === maxSectionsPerCable;
-
-        if (isFirstModule || isRegularModule || isLastModule) {
-          const moduleChannelCell = document.createElement('div');
-          moduleChannelCell.className = 'hm-vcell hm-module-row';
-          moduleChannelCell.textContent = '—';
-          channelCol.appendChild(moduleChannelCell);
+        const refRows = buildChannelRefRows({
+          sectionCount: group.sectionCount,
+          moduleFreq: g.moduleFrequency,
+          firstAfter: firstAfterOf(g),
+          ebFront: g.ebFront,
+          channelsPerSection: g.channelsPerSection,
+          tailSections,
+        });
+        for (const refRow of refRows) {
+          const cell = document.createElement('div');
+          if (refRow.kind === 'front' || refRow.kind === 'module') {
+            cell.className = 'hm-vcell hm-module-row';
+          } else {
+            cell.className = refRow.kind === 'tail' ? 'hm-vcell hm-channel-ref hm-tail-ref' : 'hm-vcell hm-channel-ref';
+            cell.title = refRow.title;
+          }
+          cell.textContent = refRow.text;
+          channelCol.appendChild(cell);
         }
-      }
+        return channelCol;
+      };
 
-      for (let t = 0; t < tailSections; t++) {
-        const tailChannelCell = document.createElement('div');
-        tailChannelCell.className = 'hm-vcell hm-channel-ref hm-tail-ref';
-        tailChannelCell.textContent = '---';
-        tailChannelCell.title = 'Tail Section (no channels)';
-        channelCol.appendChild(tailChannelCell);
-      }
-
-      wrapper.appendChild(channelCol);
+      wrapper.appendChild(buildChannelColumn(layoutGroups[0], 0));
 
       // Render each streamer column
       for (let streamerId = cableCount; streamerId >= 1; streamerId--) {
         const sections = lastCleaned[streamerId] || [];
         const deployment = deployments[streamerId] || {};
         const effectiveSections = getEffectiveSectionsPerCable(streamerId);
+        const geometry = geometryById.get(streamerId);
+        const firstAfter = firstAfterOf(geometry);
 
-        const colRows = countHeatmapColumnRows(effectiveSections, moduleFreq, tailSections, ebFront);
+        const colRows = columnRowsOf(effectiveSections, geometry);
         const col = document.createElement('div');
         col.className = 'hm-col';
         col.style.gridTemplateRows = `36px repeat(${colRows}, 32px)`;
@@ -1558,10 +1587,11 @@ async function renderHeatmap(preloadedLastCleaned = null, preloadedDeployments =
         label.dataset.streamerId = streamerId;
         label.dataset.deploymentDate = deployment.deploymentDate || '';
         label.dataset.isCoated = deployment.isCoated === true ? 'true' : deployment.isCoated === false ? 'false' : 'unknown';
+        applyTypeHeaderColor(label, geometry);
         col.appendChild(label);
 
-        if (ebFront) col.appendChild(buildEbCell(streamerId, 1, latestEbCleaning));
-        let moduleNum = ebFront ? 2 : 1;
+        if (geometry.ebFront) col.appendChild(buildEbCell(streamerId, 1, latestEbCleaning));
+        let moduleNum = geometry.ebFront ? 2 : 1;
 
         for (let s = 0; s < effectiveSections; s++) {
           // Active section cell
@@ -1591,7 +1621,7 @@ async function renderHeatmap(preloadedLastCleaned = null, preloadedDeployments =
 
           col.appendChild(cell);
 
-          if (shouldInsertModuleAfterSection(s + 1, effectiveSections, moduleFreq)) {
+          if (shouldInsertModuleAfterSection(s + 1, effectiveSections, geometry.moduleFrequency, firstAfter)) {
             col.appendChild(buildEbCell(streamerId, moduleNum, latestEbCleaning));
             moduleNum++;
           }
@@ -1629,6 +1659,8 @@ async function renderHeatmap(preloadedLastCleaned = null, preloadedDeployments =
 
         wrapper.appendChild(col);
       }
+
+      layoutGroups.slice(1).forEach((group, i) => wrapper.appendChild(buildChannelColumn(group, i + 1)));
     }
 
     // Scroll listener — bound once; renderHeatmap runs every 45 s and on every filter
@@ -1691,7 +1723,9 @@ function attachStreamerHeaderTooltips(wrapper, lastCleaned, deployments) {
         : getFilteredEvents();
       const streamerEvents = filterEventsByMethod(baseEvents, disabledHeatmapMethods).filter(ev => ev.streamerId === streamerId);
 
-      const data = computeStreamerTooltipData(streamerId, { deployments, lastCleaned, streamerEvents });
+      const data = computeStreamerTooltipData(streamerId, {
+        deployments, lastCleaned, streamerEvents, geometry: getStreamerGeometry(streamerId),
+      });
       const { daysToFirstScraping, lastCleanedDate, coatingLabel } = data;
       const deployment = data.deployment;
 
@@ -1709,6 +1743,9 @@ function attachStreamerHeaderTooltips(wrapper, lastCleaned, deployments) {
         html += `<div class="streamer-tooltip-row">📅 No deployment date</div>`;
       }
       html += `<div class="streamer-tooltip-row">🛡️ Coating: ${coatingLabel}</div>`;
+      if (data.typeName) {
+        html += `<div class="streamer-tooltip-row">🧩 Type: ${escapeHtml(data.typeName)}</div>`;
+      }
       html += `<div class="streamer-tooltip-row">🧹 Total cleanings: ${streamerEvents.length}</div>`;
       if (lastCleanedDate) {
         html += `<div class="streamer-tooltip-row">✅ Last cleaned: ${new Date(lastCleanedDate).toLocaleDateString()}</div>`;
@@ -1937,10 +1974,10 @@ function updateModalSummary() {
       ? formatSectionLabel(s - effectiveSectionsForStreamer, 'tail')
       : formatSectionLabel(s, 'active');
   const rangeText = `${labelFor(min)} – ${labelFor(max)}`;
-  const channelStart = min < effectiveSectionsForStreamer ? getChannelRange(min).split('–')[0] : '—';
-  const channelEnd = max < effectiveSectionsForStreamer ? getChannelRange(max).split('–')[1] : '—';
+  const channelStart = min < effectiveSectionsForStreamer ? getChannelRange(min, modalStreamerId).split('–')[0] : '—';
+  const channelEnd = max < effectiveSectionsForStreamer ? getChannelRange(max, modalStreamerId).split('–')[1] : '—';
   const channelText = `${channelStart} – ${channelEnd}`;
-  const distance = (max - min + 1) * config.sectionLength;
+  const distance = (max - min + 1) * getStreamerGeometry(modalStreamerId).sectionLength;
 
   safeGet('modal-summary-range').textContent = rangeText;
   safeGet('modal-summary-channels').textContent = channelText;
