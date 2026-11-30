@@ -89,7 +89,7 @@ export async function saveProjectConfig(projectId) {
     const commentsEl = safeGet("project-comments");
     const body = {
       projectName: activeProject?.projectName || null,
-      vesselTag: activeProject?.vesselTag || "TTN",
+      vesselTag: activeProject?.vesselTag || null,
       ...formConfig,
       // Preserve the per-project suggestion threshold; it is not on this form.
       suggestedCleaningThresholdDays: config.suggestedCleaningThresholdDays ?? activeProject?.suggestedCleaningThresholdDays ?? 10,
@@ -125,7 +125,7 @@ export async function saveProjectComments() {
     const formConfig = getConfigFromForm();
     const body = {
       projectName: activeProject.projectName || null,
-      vesselTag: activeProject.vesselTag || "TTN",
+      vesselTag: activeProject.vesselTag || null,
       ...formConfig,
       // Preserve the per-project suggestion threshold; it is not on this form.
       suggestedCleaningThresholdDays: config.suggestedCleaningThresholdDays ?? activeProject.suggestedCleaningThresholdDays ?? 10,
@@ -424,7 +424,7 @@ export function renderProjectList() {
           <div class="project-item-info">
             <span class="project-number">${escapeHtml(p.projectNumber)}</span>
             ${p.projectName ? `<span class="project-name">${escapeHtml(p.projectName)}</span>` : ""}
-            <span class="project-vessel">${escapeHtml(p.vesselTag || "TTN")}</span>
+            <span class="project-vessel">${escapeHtml(p.vesselTag || "—")}</span>
             <span class="project-event-count" title="Events in this project">${eventCount} events</span>
             ${isActive ? '<span class="badge badge-active">Active</span>' : ""}
           </div>
@@ -479,7 +479,7 @@ export function updateActiveProjectBanner() {
   const activeProject = projects.find((p) => p.isActive === true);
   if (activeProject) {
     nameEl.textContent = activeProject.projectName ? `${activeProject.projectNumber} - ${activeProject.projectName}` : activeProject.projectNumber;
-    vesselEl.textContent = `[${activeProject.vesselTag || "TTN"}]`;
+    vesselEl.textContent = `[${activeProject.vesselTag || "—"}]`;
     banner.classList.add("has-project");
     if (clearBtn && isGrandSuperUser()) clearBtn.classList.remove("hidden");
     if (commentsEl) {

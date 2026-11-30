@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS cleaning_events (
   -- clean count is the sum of this value over the events that cover it.
   cleaning_count INTEGER DEFAULT 1,
   project_number TEXT,
-  vessel_tag TEXT DEFAULT 'TTN',
+  vessel_tag TEXT,
   added_by_usertag TEXT,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY(project_number) REFERENCES projects(project_number) ON DELETE CASCADE
@@ -47,7 +47,7 @@ CREATE TABLE IF NOT EXISTS eb_cleaning_events (
   eb_number INTEGER NOT NULL,
   cleaned_at TEXT NOT NULL,
   project_number TEXT,
-  vessel_tag TEXT DEFAULT 'TTN',
+  vessel_tag TEXT,
   added_by_usertag TEXT,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY(project_number) REFERENCES projects(project_number) ON DELETE CASCADE
@@ -61,7 +61,7 @@ CREATE TABLE IF NOT EXISTS projects (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   project_number TEXT UNIQUE NOT NULL,
   project_name TEXT,
-  vessel_tag TEXT DEFAULT 'TTN',
+  vessel_tag TEXT,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   num_cables INTEGER DEFAULT 12,
   sections_per_cable INTEGER DEFAULT 107,

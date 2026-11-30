@@ -93,7 +93,7 @@ ALLOWED_ORIGINS=http://localhost:3000
 
 # Authentication (format: USERNAME:PASSWORD_HASH:ROLE:VESSEL_TAG)
 # grandsuperuser and supervisor (read-only overview of all vessels) use ALL; every other role needs a vessel tag.
-AUTH_USERS=USERNAME:$2b$10$hash:grandsuperuser:ALL,USERNAME:$2b$10$hash:viewer:TTN
+AUTH_USERS=USERNAME:$2b$10$hash:grandsuperuser:ALL,USERNAME:$2b$10$hash:viewer:VIC
 ```
 
 ### 7. Start the Application

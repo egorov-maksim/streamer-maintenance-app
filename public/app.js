@@ -651,7 +651,7 @@ async function addEvent() {
       cleaningMethod: method,
       cleanedAt: datetimeIso,
       cleaningCount: 1,
-      vesselTag: config.vesselTag || 'TTN'
+      vesselTag: config.vesselTag || null
     };
 
     const recentClean = checkRecentCleanings(streamerId, actualStart, actualEnd, datetimeIso);
@@ -738,7 +738,7 @@ function editEventPrompt(id) {
   safeGet('edit-end').value = evt.sectionIndexEnd + 1;
   safeGet('edit-method').value = evt.cleaningMethod;
   safeGet("edit-project-number").value = evt.projectNumber || "";
-  safeGet("edit-vessel-tag").value = evt.vesselTag || "TTN";
+  safeGet("edit-vessel-tag").value = evt.vesselTag || "";
 
   // Both inputs are read back as LOCAL time, so fill both from local getters.
   const dateObj = new Date(evt.cleanedAt);
@@ -761,7 +761,7 @@ async function saveEditedEvent() {
   const dateVal = safeGet('edit-date').value;
   const timeVal = safeGet('edit-time').value;
   const projectNumber = safeGet("edit-project-number").value || null;
-  const vesselTag = safeGet("edit-vessel-tag").value || "TTN";
+  const vesselTag = safeGet("edit-vessel-tag").value || null;
   // ✅ ADD VALIDATION WITH PROJECT AWARENESS
   const validation = validateStreamerAndSections(
     streamerNum, 
@@ -942,7 +942,7 @@ function downloadEventsCsv(eventsForExport, startStr, endStr) {
     const endSection = evt.sectionIndexEnd + 1;
     const dateStr = new Date(evt.cleanedAt).toISOString();
     const projectNum = evt.projectNumber || '';
-    const vesselTag = evt.vesselTag || 'TTN';
+    const vesselTag = evt.vesselTag || '';
     const addedBy = (evt.addedByUsertag || '').replace(/"/g, '""');
     rows.push(`${streamerNum},${sectionType},${startSection},${endSection},${evt.cleaningMethod},"${dateStr}","${projectNum}","${vesselTag}","${addedBy}"`);
   });
@@ -1102,7 +1102,7 @@ async function renderLog() {
     const distance = eventDistance(evt);
     // API text goes through escapeHtml: this row is built with innerHTML.
     const projectDisplay = evt.projectNumber ? escapeHtml(evt.projectNumber) : '<span style="color:#9ca3af">—</span>';
-    const vesselDisplay = escapeHtml(evt.vesselTag || 'TTN');
+    const vesselDisplay = escapeHtml(evt.vesselTag || '—');
     const addedByDisplay = escapeHtml(evt.addedByUsertag || '—');
 
     const actionButtons = isAdminUser
@@ -2004,7 +2004,7 @@ async function confirmCleaning() {
       cleanedAt,
       cleaningCount: 1,
       projectNumber: projectNumber,
-      vesselTag: config.vesselTag || 'TTN'
+      vesselTag: config.vesselTag || null
     };
 
     const recentClean = checkRecentCleanings(streamerId, actualStart, actualEnd, cleanedAt);

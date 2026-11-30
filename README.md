@@ -39,20 +39,20 @@ The **Streamer Maintenance Tracker** is a purpose-built solution for tracking cl
   - Format: `USERNAME:PASSWORD_HASH:ROLE:VESSEL_TAG`
     - `PASSWORD_HASH`: bcrypt hash of the password (plain-text passwords are not accepted) — see [Adding a user](#adding-a-user)
     - `ROLE`: `grandsuperuser`, `supervisor`, `superuser`, `admin`, or `viewer`
-    - `VESSEL_TAG`: short code for the vessel (e.g. `TTN`, `RAM`). Required for every role except `grandsuperuser` and `supervisor` (use `ALL`); an entry for another role without a vessel tag is skipped at startup
+    - `VESSEL_TAG`: short code for the vessel (e.g. `VIC`, `HYP`). Required for every role except `grandsuperuser` and `supervisor` (use `ALL`); an entry for another role without a vessel tag is skipped at startup
     - A fifth `GLOBAL` field from older `.env` files is ignored: only `grandsuperuser` is global
   - Examples:
     - `GrandRoot:<bcrypt-hash>:grandsuperuser:ALL` (grand superuser, all vessels)
     - `Fleet:<bcrypt-hash>:supervisor:ALL` (supervisor, read-only overview of all vessels)
-    - `TTNOBS:<bcrypt-hash>:superuser:TTN` (superuser for vessel `TTN`)
-    - `TTNView:<bcrypt-hash>:viewer:TTN` (viewer for vessel `TTN`)
+    - `TTNOBS:<bcrypt-hash>:superuser:VIC` (superuser for vessel `VIC`)
+    - `TTNView:<bcrypt-hash>:viewer:VIC` (viewer for vessel `VIC`)
 
 ### 📋 Project Management
 - **Multi-Project Tracking**: Create and manage multiple seismic survey projects
 - **Project-Specific Configuration**: Each project maintains its own streamer configuration
 - **Project Status**: Track active/inactive projects
 - **Project Analytics**: View event counts and cleaning history per project
-- **Vessel Tagging**: Associate projects with specific vessels (e.g., TTN, vessel names)
+- **Vessel Tagging**: Associate projects with specific vessels (one of VIC, HYP, VAN, ATS, TAN, SOV, TET)
 - **Project Filtering**: View events and statistics filtered by selected project
 
 ### 🗺️ Interactive Heat-Map Visualization
@@ -351,7 +351,7 @@ DB_FILE=./backend/streamer.db
 ALLOWED_ORIGINS=http://localhost:3000
 
 # Authentication (format: USERNAME:PASSWORD_HASH:ROLE:VESSEL_TAG, separated by commas)
-AUTH_USERS=GrandRoot:<bcrypt-hash>:grandsuperuser:ALL,TTNOBS:<bcrypt-hash>:superuser:TTN,TTNView:<bcrypt-hash>:viewer:TTN
+AUTH_USERS=GrandRoot:<bcrypt-hash>:grandsuperuser:ALL,TTNOBS:<bcrypt-hash>:superuser:VIC,TTNView:<bcrypt-hash>:viewer:VIC
 ```
 
 ### Adding a user
@@ -448,7 +448,7 @@ Configuration is changed on the dedicated **Config page** (SuperUser only); ther
 | eBird Frequency | 4 | EB module spacing (every N sections) |
 | Use Rope for Tail | true | Use rope (true) or add 5 tail sections (false) |
 | Channels per Section | 6 | Sensor channels per section |
-| Vessel Tag | TTN | Vessel identifier for events |
+| Vessel Tag | (none; pick one of VIC, HYP, VAN, ATS, TAN, SOV, TET) | Vessel identifier for events |
 
 ---
 
@@ -501,7 +501,7 @@ The PDF report includes:
 
 ### Fleet overview (Supervisor, GrandSuperUser)
 - `GET /api/overview/vessels` - `{ vessels: [tag, ...] }`: every vessel that has a project
-- `GET /api/overview?vessel=TTN&days=30` - Overview of one vessel. `vessel` is required (`400` if missing, `404` if unknown); `days` is `7`, `30` (default) or `90` (`400` otherwise); `403` for any other role, `401` without a session
+- `GET /api/overview?vessel=VIC&days=30` - Overview of one vessel. `vessel` is required (`400` if missing, `404` if unknown); `days` is `7`, `30` (default) or `90` (`400` otherwise); `403` for any other role, `401` without a session
   - `project`: `{ projectNumber, projectName }` of the vessel's active project, or `null`
   - `freshness`: `lastCleaningAt`, `daysSinceLastCleaning`, `lastNoiseUploadAt`, `daysSinceLastNoiseUpload` (`null` when none)
   - `cleaning`: `coverage` (`pct`, `atWindowStartPct`, `deltaPoints`, `cleanedSections`, `totalSections`; `null` without an active project), `distanceKm` and `events` (KPI objects `{ value, previous, deltaPct }`: this period, the previous period and the relative change, `null` when not computable), `overdueSections` (`count`, `thresholdDays`, `totalActiveSections`), `dailyDistanceKm` (`[{ date, km }]`, one entry per UTC day of the period, `km` is 0 on days without cleaning)
@@ -589,8 +589,8 @@ npm start
 **Ensure CSV Format** (streamer 1-12). Exported CSV uses: Streamer Number, Section Type (active/tail), First Section, Last Section (1-based within type), Cleaning Method, Date & Time, Project Number, Vessel Tag. Legacy import accepts 5+ columns without Section Type (global 1-based indices; backend splits active/tail).
 ```
 streamer_id,section_index_start,section_index_end,cleaning_method,cleaned_at,project_number,vessel_tag
-1,0,5,rope,2024-01-01T10:00:00Z,PRJ-001,TTN
-2,10,15,scraper,2024-01-01T11:00:00Z,PRJ-001,TTN
+1,0,5,rope,2024-01-01T10:00:00Z,PRJ-001,VIC
+2,10,15,scraper,2024-01-01T11:00:00Z,PRJ-001,VIC
 ```
 
 ### Issue: Stats Not Updating

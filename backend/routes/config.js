@@ -39,11 +39,11 @@ function createConfigRouter(authMiddleware, superUserOnly) {
     try {
       const config = await loadConfig();
       const base = humps.camelizeKeys(config);
-      const vesselTag = req.vesselScope || config.vesselTag || defaultConfig.vesselTag;
+      const vesselTag = req.vesselScope || config.vesselTag;
       const activeProject = await getActiveProjectForVessel(vesselTag);
       if (activeProject) {
         base.activeProjectNumber = activeProject.projectNumber;
-        base.vesselTag = activeProject.vesselTag || defaultConfig.vesselTag;
+        base.vesselTag = activeProject.vesselTag || null;
         base.numCables = activeProject.numCables ?? base.numCables;
         base.sectionsPerCable = activeProject.sectionsPerCable ?? base.sectionsPerCable;
         base.sectionLength = activeProject.sectionLength ?? base.sectionLength;
@@ -75,7 +75,7 @@ function createConfigRouter(authMiddleware, superUserOnly) {
         moduleFrequency: toInt(bodyData?.module_frequency, defaultConfig.moduleFrequency),
         useRopeForTail: Boolean(bodyData?.use_rope_for_tail),
         channelsPerSection: toInt(bodyData?.channels_per_section, defaultConfig.channelsPerSection),
-        vesselTag: bodyData?.vessel_tag || defaultConfig.vesselTag,
+        vesselTag: bodyData?.vessel_tag || null,
       };
       if (bodyData?.active_project_number !== undefined) {
         partial.activeProjectNumber = bodyData.active_project_number || null;
@@ -124,7 +124,7 @@ function createConfigRouter(authMiddleware, superUserOnly) {
         const activeProject = await getActiveProjectForVessel(req.vesselScope);
         if (activeProject) {
           base.activeProjectNumber = activeProject.projectNumber;
-          base.vesselTag = activeProject.vesselTag || defaultConfig.vesselTag;
+          base.vesselTag = activeProject.vesselTag || null;
           base.numCables = activeProject.numCables ?? base.numCables;
           base.sectionsPerCable = activeProject.sectionsPerCable ?? base.sectionsPerCable;
           base.sectionLength = activeProject.sectionLength ?? base.sectionLength;

@@ -2,7 +2,7 @@
 const express = require("express");
 const humps = require("humps");
 const { runAsync, getAllCamelized, getOneCamelized } = require("../db");
-const { defaultConfig, loadConfig } = require("../config");
+const { loadConfig } = require("../config");
 const { getActiveProjectForVessel } = require("../activeProject");
 const { requireValidId, isSafeText } = require("../utils/validation");
 const { sendError, httpError } = require("../utils/errors");
@@ -144,10 +144,10 @@ function createEventsRouter(authMiddleware, adminOrAbove, superUserOnly) {
       const config = await loadConfig();
       const projectNumberMissing = project_number === undefined || project_number === null || project_number === "";
       let finalProjectNumber = projectNumberMissing ? null : project_number;
-      let finalVesselTag = vessel_tag || defaultConfig.vesselTag;
+      let finalVesselTag = vessel_tag || null;
       let activeProject = null;
       if (finalProjectNumber === undefined || finalProjectNumber === null) {
-        const vesselTagForResolve = req.vesselScope || config.vesselTag || defaultConfig.vesselTag;
+        const vesselTagForResolve = req.vesselScope || config.vesselTag;
         activeProject = vesselTagForResolve
           ? await getActiveProjectForVessel(vesselTagForResolve)
           : null;
@@ -159,7 +159,7 @@ function createEventsRouter(authMiddleware, adminOrAbove, superUserOnly) {
           );
         }
         finalProjectNumber = activeProject.projectNumber;
-        finalVesselTag = activeProject.vesselTag || defaultConfig.vesselTag;
+        finalVesselTag = activeProject.vesselTag || null;
       }
       if (req.vesselScope) {
         finalVesselTag = req.vesselScope;
@@ -338,7 +338,7 @@ function createEventsRouter(authMiddleware, adminOrAbove, superUserOnly) {
         project_number !== undefined ? project_number : existing.projectNumber || null;
 
       let finalVesselTag =
-        vessel_tag !== undefined ? vessel_tag : existing.vesselTag || defaultConfig.vesselTag;
+        vessel_tag !== undefined ? vessel_tag : existing.vesselTag || null;
       if (req.vesselScope) {
         finalVesselTag = req.vesselScope;
       }
@@ -442,11 +442,11 @@ function createEventsRouter(authMiddleware, adminOrAbove, superUserOnly) {
           }
 
           let finalProjectNumber = project_number ?? null;
-          let finalVesselTag = vessel_tag || "TTN";
+          let finalVesselTag = vessel_tag || null;
           let activeProject = null;
 
           if (finalProjectNumber === null || finalProjectNumber === undefined) {
-            const vesselTagForResolve = req.vesselScope || config.vesselTag || "TTN";
+            const vesselTagForResolve = req.vesselScope || config.vesselTag;
             activeProject = vesselTagForResolve
               ? await getActiveProjectForVessel(vesselTagForResolve)
               : null;
@@ -455,7 +455,7 @@ function createEventsRouter(authMiddleware, adminOrAbove, superUserOnly) {
               continue;
             }
             finalProjectNumber = activeProject.projectNumber;
-            finalVesselTag = activeProject.vesselTag || "TTN";
+            finalVesselTag = activeProject.vesselTag || null;
           }
 
           if (req.vesselScope) finalVesselTag = req.vesselScope;

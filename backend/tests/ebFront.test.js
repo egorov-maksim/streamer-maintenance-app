@@ -109,7 +109,7 @@ describe("ebFront project setting", () => {
   });
 
   it("GET /api/config returns ebFront from the active project, false without one", async () => {
-    const auth = await login("grand");
+    const auth = await login("ttnsuper");
     const none = await request(app).get("/api/config").set("Authorization", auth);
     expect(none.body.ebFront).toBe(false);
     const project = await createProject({ projectNumber: "EF-6", ebFront: 1 });

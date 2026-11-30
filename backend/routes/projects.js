@@ -195,7 +195,8 @@ function createProjectsRouter(authMiddleware, superUserOnly) {
         return sendError(res, 403, "Cannot activate project from another vessel");
       }
 
-      const vesselTag = projectRow.vesselTag || defaultConfig.vesselTag;
+      const vesselTag = projectRow.vesselTag;
+      if (!vesselTag) return sendError(res, 400, "Project has no vessel tag");
       const updatedAt = new Date().toISOString();
       await runAsync(
         `INSERT INTO vessel_context (vessel_tag, active_project_id, updated_at) VALUES (?, ?, ?)
@@ -249,7 +250,7 @@ function createProjectsRouter(authMiddleware, superUserOnly) {
       } = bodyData;
 
       // Determine effective vessel tag for update.
-      let effectiveVesselTag = req.vesselScope || existing.vesselTag || defaultConfig.vesselTag;
+      let effectiveVesselTag = req.vesselScope || existing.vesselTag;
       if (!req.vesselScope && vessel_tag && vessel_tag !== existing.vesselTag) {
         effectiveVesselTag = normalizeVesselTag(vessel_tag);
         if (!effectiveVesselTag) return sendError(res, 400, VESSEL_TAG_ERROR);
@@ -289,7 +290,7 @@ function createProjectsRouter(authMiddleware, superUserOnly) {
       const updated = await getOneCamelized("SELECT * FROM projects WHERE id = ?", [id]);
       let isActive = false;
       if (updated) {
-        const activeForVessel = await getActiveProjectForVessel(updated.vesselTag || defaultConfig.vesselTag);
+        const activeForVessel = await getActiveProjectForVessel(updated.vesselTag);
         isActive = activeForVessel?.id === updated.id;
       }
       if (updated) {

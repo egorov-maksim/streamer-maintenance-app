@@ -8,7 +8,7 @@
 - With the front eBird on, the PDF heatmap labels EB01 above the first row.
 
 ### Changes and fixes
-- Vessel tags are now picked from a fixed list (VIC, HYP, VAN, ATS, TAN, SOV, TET) instead of typed: dropdowns on the new-project form and the user form, and the server rejects any other tag when creating projects or accounts. Existing records keep their current tag. The list lives in `backend/vessels.js` and `public/js/vessels.js`.
+- Vessel tags are now picked from a fixed list (VIC, HYP, VAN, ATS, TAN, SOV, TET) instead of typed: dropdowns on the new-project form and the user form, and the server rejects any other tag when creating projects or accounts. Existing records keep their current tag. The old `TTN` fallback is gone: a record without a vessel tag now shows "—" (or stays empty) instead of silently becoming `TTN`, and the global config default is no vessel. The list lives in `backend/vessels.js` and `public/js/vessels.js`.
 - PDF heatmap: the closing eBird on the last section now carries the same number as the heatmap (for 107 sections and a frequency of 4 it is EB28, not EB27). Previously it was one lower whenever the last section was not a regular eBird position, and an even closing eBird was left unlabelled. This changes the PDF of existing projects.
 
 ## v2.0 - 2026-11-20

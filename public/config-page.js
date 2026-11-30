@@ -30,7 +30,7 @@ function renderVesselProjectOverview() {
 
   const byVessel = new Map();
   allProjects.forEach((p) => {
-    const vesselTag = p.vesselTag || "TTN";
+    const vesselTag = p.vesselTag || "No vessel";
     if (!byVessel.has(vesselTag)) {
       byVessel.set(vesselTag, { vesselTag, projects: [], activeProjectId: null });
     }

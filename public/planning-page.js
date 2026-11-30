@@ -806,7 +806,7 @@ function initSuggestionsThresholdControl() {
       // Persist threshold on the project record, preserving all other project fields.
       const body = {
         projectName: activeProject.projectName || null,
-        vesselTag: activeProject.vesselTag || "TTN",
+        vesselTag: activeProject.vesselTag || null,
         numCables: activeProject.numCables ?? config.numCables,
         sectionsPerCable: activeProject.sectionsPerCable ?? config.sectionsPerCable,
         sectionLength: activeProject.sectionLength ?? config.sectionLength,
