@@ -69,14 +69,20 @@ function createStatsRouter(authMiddleware) {
         return sendError(res, 400, "start and end query params required");
       }
       const config = await getEffectiveConfig(req);
-      const sectionsPerCable = config.sectionsPerCable ?? 107;
+      // A streamer's type decides its EB spacing, first EB and length; without one the project default applies.
+      const streamerId = toInt(req.query.streamerId, NaN);
+      const g = Number.isNaN(streamerId) ? undefined : config.streamerGeometry?.[streamerId];
+      const geometry = g
+        ? { sectionsPerCable: g.sectionsPerCable, moduleFrequency: g.moduleFrequency, moduleFirstAfter: g.moduleFirstAfter, ebFront: g.ebFront }
+        : { sectionsPerCable: config.sectionsPerCable, moduleFrequency: config.moduleFrequency, moduleFirstAfter: config.moduleFirstAfter, ebFront: config.ebFront };
+      const sectionsPerCable = geometry.sectionsPerCable ?? 107;
       const isTail =
         sectionType === "tail" ||
         (startSection >= sectionsPerCable && endSection >= sectionsPerCable);
       if (isTail) {
         return res.json({ ebRange: "—" });
       }
-      const ebRange = calculateEBRange(startSection, endSection, config);
+      const ebRange = calculateEBRange(startSection, endSection, geometry);
       res.json({ ebRange });
     } catch (err) {
       handleRouteError(res, err, "Failed to calculate EB range");
