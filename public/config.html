@@ -237,7 +237,7 @@
               <div class="grid grid-3">
                 <label>Project Number <input type="text" id="new-project-number" placeholder="e.g., PRJ-2026-001"></label>
                 <label>Project Name <input type="text" id="new-project-name" placeholder="e.g., North Sea Survey"></label>
-                <label>Vessel Tag <input type="text" id="new-project-vessel" value="TTN" placeholder="e.g., TTN"></label>
+                <label>Vessel Tag <select id="new-project-vessel"></select></label>
               </div>
               <p class="info-text-sm">
                 New projects inherit the current streamer configuration. You can modify it after creation.
@@ -333,7 +333,7 @@
         </div>
         <div class="form-group">
           <label for="user-vessel">Vessel tag</label>
-          <input type="text" id="user-vessel" class="input-full" maxlength="16" autocomplete="off" placeholder="e.g. TTN">
+          <select id="user-vessel" class="input-full"></select>
           <p class="info-text-sm" id="user-vessel-hint"></p>
         </div>
         <p id="user-form-error" class="error-text-md" role="alert"></p>

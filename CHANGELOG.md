@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Vessel tags are now picked from a fixed list (VIC, HYP, VAN, ATS, TAN, SOV, TET) instead of typed: dropdowns on the new-project form and the user form, and the server rejects any other tag when creating projects or accounts. Existing records keep their current tag. The list lives in `backend/vessels.js` and `public/js/vessels.js`.
+
 ## v2.0 - 2026-11-20
 
 Changes since the previous main (ec6ebba, v1.2.0 line): 59 commits, 107 files.

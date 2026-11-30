@@ -7,6 +7,7 @@ const { getActiveProjectForVessel } = require("../activeProject");
 const { requireValidId, toInt } = require("../utils/validation");
 const { sendError } = require("../utils/errors");
 const { isGlobalUser } = require("../middleware/auth");
+const { normalizeVesselTag, VESSEL_TAG_ERROR } = require("../vessels");
 
 /**
  * Create projects router (CRUD, activate, streamer-deployments, cleanup).
@@ -127,9 +128,10 @@ function createProjectsRouter(authMiddleware, superUserOnly) {
       // Determine effective vessel tag:
       // - Global users may choose or fall back to default.
       // - Per-vessel users are always scoped to their vessel.
-      let effectiveVesselTag = vessel_tag || defaultConfig.vesselTag;
-      if (req.vesselScope) {
-        effectiveVesselTag = req.vesselScope;
+      let effectiveVesselTag = req.vesselScope;
+      if (!effectiveVesselTag) {
+        effectiveVesselTag = normalizeVesselTag(vessel_tag);
+        if (!effectiveVesselTag) return sendError(res, 400, VESSEL_TAG_ERROR);
       }
 
       const result = await runAsync(
@@ -239,9 +241,10 @@ function createProjectsRouter(authMiddleware, superUserOnly) {
       } = bodyData;
 
       // Determine effective vessel tag for update.
-      let effectiveVesselTag = vessel_tag || existing.vesselTag || defaultConfig.vesselTag;
-      if (req.vesselScope) {
-        effectiveVesselTag = req.vesselScope;
+      let effectiveVesselTag = req.vesselScope || existing.vesselTag || defaultConfig.vesselTag;
+      if (!req.vesselScope && vessel_tag && vessel_tag !== existing.vesselTag) {
+        effectiveVesselTag = normalizeVesselTag(vessel_tag);
+        if (!effectiveVesselTag) return sendError(res, 400, VESSEL_TAG_ERROR);
       }
 
       await runAsync(

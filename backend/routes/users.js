@@ -5,12 +5,12 @@ const { runAsync, getOneCamelized } = require("../db");
 const { ROLES, isGlobalUser } = require("../middleware/auth");
 const { sendError } = require("../utils/errors");
 const { requireValidId } = require("../utils/validation");
+const { normalizeVesselTag, VESSEL_TAG_ERROR } = require("../vessels");
 const { ensureUsersSeeded, findUserById, listUsers, countGrandSuperUsers } = require("../userStore");
 
 const MIN_PASSWORD_LENGTH = 8;
 const BCRYPT_COST = process.env.NODE_ENV === "test" ? 4 : 10;
 const USERNAME_PATTERN = /^[A-Za-z0-9._-]{3,32}$/;
-const VESSEL_TAG_PATTERN = /^[A-Za-z0-9_-]{1,16}$/;
 
 /** Roles a SuperUser may hold in their hands: everyone on their vessel except GrandSuperUser. */
 const VESSEL_ROLES = [ROLES.SUPER_USER, ROLES.ADMIN, ROLES.VIEWER];
@@ -51,15 +51,16 @@ function passwordError(password) {
  * GrandSuperUser and Supervisor accounts have none; a SuperUser can only place accounts on their own vessel.
  * @returns {{ vesselTag: string|null } | { error: string }}
  */
-function resolveVesselTag(actor, role, requested) {
+function resolveVesselTag(actor, role, requested, current = null) {
   if (role === ROLES.GRAND_SUPER_USER || role === ROLES.SUPERVISOR) return { vesselTag: null };
   if (!isGlobalUser(actor)) return { vesselTag: actor.vesselTag };
   const tag = typeof requested === "string" ? requested.trim() : "";
   if (!tag || tag.toUpperCase() === "ALL") return { error: "A vessel tag is required for this role" };
-  if (!VESSEL_TAG_PATTERN.test(tag)) {
-    return { error: "Vessel tag may only contain letters, numbers, hyphen and underscore (max 16)" };
-  }
-  return { vesselTag: tag };
+  // An account already on a tag outside the list may keep it; only a new choice must come from the list.
+  if (current && tag === current) return { vesselTag: current };
+  const vesselTag = normalizeVesselTag(tag);
+  if (!vesselTag) return { error: VESSEL_TAG_ERROR };
+  return { vesselTag };
 }
 
 /** Adds what the caller may do with the account, for the UI. */
@@ -167,7 +168,7 @@ function createUsersRouter(authMiddleware, superUserOnly, sessionStore) {
 
       // Keep the current vessel unless a new one is given (or the role makes it irrelevant).
       const requestedVessel = vesselTag !== undefined ? vesselTag : target.vesselTag;
-      const vessel = resolveVesselTag(req.user, newRole, requestedVessel);
+      const vessel = resolveVesselTag(req.user, newRole, requestedVessel, target.vesselTag);
       if (vessel.error) return sendError(res, 400, vessel.error);
 
       const roleChanged = newRole !== target.role;

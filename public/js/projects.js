@@ -8,11 +8,13 @@ import * as API from "./api.js";
 import { safeGet, setStatus, showErrorToast, showWarningToast, showSuccessToast, showAccessDeniedToast, escapeHtml } from "./ui.js";
 import { isSuperUser, isGrandSuperUser } from "./auth.js";
 import { openModal, closeModal } from "./modals.js";
+import { fillVesselSelect } from "./vessels.js";
 
 let refreshCallbacks = {};
 
 export function initProjects(callbacks = {}) {
   refreshCallbacks = callbacks;
+  fillVesselSelect(safeGet("new-project-vessel"), { current: currentUser?.vesselTag });
 }
 
 async function refresh() {
@@ -234,9 +236,13 @@ export async function createProject() {
   }
   const projectNumber = safeGet("new-project-number")?.value?.trim();
   const projectName = safeGet("new-project-name")?.value?.trim();
-  const vesselTag = safeGet("new-project-vessel")?.value?.trim() || "TTN";
+  const vesselTag = safeGet("new-project-vessel")?.value?.trim();
   if (!projectNumber) {
     setStatus(statusEl, "Project number is required", true);
+    return;
+  }
+  if (!vesselTag) {
+    setStatus(statusEl, "Select a vessel tag", true);
     return;
   }
   try {
@@ -248,7 +254,7 @@ export async function createProject() {
     });
     safeGet("new-project-number").value = "";
     safeGet("new-project-name").value = "";
-    safeGet("new-project-vessel").value = "TTN";
+    fillVesselSelect(safeGet("new-project-vessel"), { current: currentUser?.vesselTag });
     setStatus(statusEl, "✅ Project created with current configuration");
     await loadProjects();
   } catch (err) {
