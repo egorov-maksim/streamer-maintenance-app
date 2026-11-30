@@ -90,8 +90,13 @@ The user chose A and named the types **GS1** and **GS2**.
 - New table `streamer_types(id, project_id → projects.id ON DELETE CASCADE, name,
   section_length, module_frequency, module_first_after, channels_per_section,
   UNIQUE(project_id, name))`.
+- `streamer_types` also has `color` (one of a small fixed palette of swatches, default
+  assigned in order when a type is created).
 - New column `streamer_deployments.streamer_type_id` (nullable, FK
   `streamer_types.id` ON DELETE SET NULL).
+- New column `streamer_deployments.eb_front` (nullable INTEGER 0/1). NULL = follow the
+  project's existing "extra eBird in front" tick (`projects.eb_front`); 0/1 overrides it
+  for that streamer only.
 - New column `projects.module_first_after INTEGER DEFAULT 1`. The project's own
   `section_length`, `module_frequency`, `channels_per_section` and this column are the
   **project default type**:
@@ -134,15 +139,16 @@ Test vectors that must pass in both runtimes (ebFront off unless stated):
 ### Effective config
 
 `resolveEffectiveConfig` gains a per-streamer geometry map
-`streamerGeometry[streamerId] = { typeName, sectionLength, moduleFrequency,
-moduleFirstAfter, channelsPerSection, sectionsPerCable }` (`ebFront` stays project-level and applies to every
-streamer), built like `sectionsPerCableMap` (project default,
+`streamerGeometry[streamerId] = { typeName, color, ebFront, sectionLength, moduleFrequency,
+moduleFirstAfter, channelsPerSection, sectionsPerCable }` (plus `ebFront`: the streamer's own value, else the project tick, plus `color`), built like `sectionsPerCableMap` (project default,
 overridden by the streamer's type). `/api/config` returns it as well as the types list and
 each streamer's `streamerTypeId`, so the frontend needs no extra call.
 
 ### Backend consumers
 
-- `calculateEBRange`, `countEBModules`: take the streamer's geometry (they already take `ebFront`).
+- `calculateEBRange`, `countEBModules`: take the streamer's geometry, including its own
+  `ebFront` (today they read the project's). EB cleaning validation and the event-log EB
+  labels use the event's streamer, not just its project.
 - `GET /api/eb-range`: new `streamerId` query param. When absent, behaves as today
   (project default), so old clients keep working.
 - `POST /api/eb-cleanings`: max EB number from the streamer's geometry.
@@ -161,20 +167,29 @@ each streamer's `streamerTypeId`, so the frontend needs no extra call.
   types (name, section length, channels per section, EB every N, first EB after section),
   add/edit/delete. The user defines the types a project has (none by default). For
   reference: GS1 = 75 m, 6 channels, every 4, first after 1; GS2 = 100 m, 8 channels,
-  every 3, first after 2. The project settings gain "First eBird after section"
-  (default 1), next to the existing "Extra eBird in front" tick, which stays
-  project-wide.
-- **Streamer deployment cards:** a "Type" dropdown (Project default / each type) beside the
-  existing sections override. Changing the type of a streamer that already has cleaning
-  events shows a warning: its past distance and EB labels are recalculated.
+  every 3, first after 2. Each type has a colour swatch. The project settings gain "First
+  eBird after section" (default 1); the existing "Extra eBird in front" tick stays as the
+  project default.
+- **Streamer deployment cards:** a "Type" dropdown (Project default / each type) and a
+  "Front eBird" dropdown (Project setting / Yes / No) beside the existing sections
+  override. Changing the type of a streamer that already has cleaning
+  events shows a warning: its past distance and EB labels are recalculated. The same
+  warning applies when its front-eBird setting changes.
 - **Heatmaps (main and planning), vertical and horizontal:** each streamer column uses its
   own geometry for EB insertion and row count; the grid's maximum length is the maximum
-  over streamers, not the project default. The header shows the type, e.g. `S3 · GS2`.
-- **Shared channel column:** keeps the project default layout. GS2 columns have EBs on
-  different rows and 8 channels per section instead of 6, so the row-aligned channel
-  labels do not apply to them; each streamer's own channel range (e.g. GS2 section 3 =
-  channels 17–24) is shown in its hover tooltip and in the cleaning modal. *(My call —
-  see below.)*
+  over streamers, not the project default. The streamer header cell (S1, S2 …) is coloured by the streamer's type colour and shows
+  the type, e.g. `S3 · GS2`; the colour is never the only signal. Streamers with no type
+  keep today's header colour.
+- **Channel columns:** one channel column per distinct layout among the streamers on the
+  spread. A layout is the combination of channels per section, EB spacing, first-EB
+  position and front EB. The project-default layout keeps today's left column, labelled
+  `CH`. When any streamer has another layout, an extra column on the opposite (right) side
+  carries the other layout's channel numbers and EB rows, labelled with the type name
+  (`CH GS2`, with "front eBird" added to the label when only the front setting differs). In
+  horizontal mode the extra channel row goes at the bottom. With no streamer on another
+  layout nothing changes. The cleaning modal and tooltips also show the streamer's own
+  channel range (e.g. GS2 section 3 = channels 17–24). More than two layouts add further
+  columns on the right; this is unexpected in practice. *(My call — see below.)*
 - **Other places that read the rule, section length or channels:** `streamer-utils.js`
   (`getEBRangeForSectionRange`, `getChannelRange`, `getChannelRangeForSectionRange` gain a
   streamer argument), cleaning modal distance and channel range (`app.js`), the channel
@@ -195,7 +210,8 @@ each streamer's `streamerTypeId`, so the frontend needs no extra call.
 - Jest (backend): rule vectors; `effectiveConfig` with mixed types; `/api/eb-range` with
   and without `streamerId`; EB cleaning max-EB per streamer; stats distance with mixed
   types; overview distance with mixed types; types CRUD, validation and role checks;
-  migration on an old database leaves behaviour unchanged.
+  migration on an old database leaves behaviour unchanged; per-streamer `eb_front`
+  (NULL follows the project, 0/1 overrides) in max-EB validation and EB labels.
 - Jest (public ESM): the same rule vectors against the frontend implementation, and
   `countHeatmapColumnRows` and channel ranges for GS1 and GS2 (GS2 section 3 = 17–24).
 - Manual on `dev`: one project, streamers of both types, check heatmap EB cells against
@@ -211,14 +227,21 @@ each streamer's `streamerTypeId`, so the frontend needs no extra call.
 
 - GS2 has 8 channels per section (GS1 has 6); channels are part of the type.
 - A new project starts with no types; the user defines them.
-- The "extra eBird in front of the first section" tick stays project-wide and separate.
-  Normal GS1 has its first EB after section 1, normal GS2 after section 2; the first-after
-  setting is part of the type.
+- The "extra eBird in front of the first section" setting must be settable per streamer,
+  because only some streamers (e.g. a GS2 one) may have it. The project tick remains as the
+  default. Normal GS1 has its first EB after section 1, normal GS2 after section 2; the
+  first-after setting is part of the type.
+- Streamer number cells in the heatmap are coloured by type.
+- A second channel column on the opposite side, labelled `CH GS2`, appears when a GS2
+  streamer is on the spread.
 
 ## Calls made without asking (please check)
 
-- The shared channel column keeps the project default layout; other types see their
-  channels in tooltips and the cleaning modal.
+- The per-streamer front-eBird setting is available in every project, not only ones with
+  types; it is NULL (follow the project tick) unless set.
+- Extra channel columns are keyed by layout, not by type, so a type with and without a
+  front eBird gets two columns.
+- Type colours come from a fixed swatch palette rather than a free colour picker.
 - Deleting a type that streamers use is refused.
 - The project default type is the project's own settings (streamers with no type use them).
 - Changing a streamer's type warns but does not block.
