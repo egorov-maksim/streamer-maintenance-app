@@ -177,9 +177,12 @@ each streamer's `streamerTypeId`, so the frontend needs no extra call.
   warning applies when its front-eBird setting changes.
 - **Heatmaps (main and planning), vertical and horizontal:** each streamer column uses its
   own geometry for EB insertion and row count; the grid's maximum length is the maximum
-  over streamers, not the project default. The streamer header cell (S1, S2 …) is coloured by the streamer's type colour and shows
-  the type, e.g. `S3 · GS2`; the colour is never the only signal. Streamers with no type
-  keep today's header colour.
+  over streamers, not the project default. The streamer header cell keeps its label (S1, S2 …) and is coloured by the
+  streamer's type colour. The type name is not written in the cell; it goes in the
+  existing hover tooltip of the header cell (next to deployment date and coating), via
+  `computeStreamerTooltipData` and the tooltip builder in `app.js`. The extra `CH GS2`
+  column label doubles as a colour legend for that type. Streamers with no type keep
+  today's header colour and show no type line in the tooltip.
 - **Channel columns:** one channel column per distinct layout among the streamers on the
   spread. A layout is the combination of channels per section, EB spacing, first-EB
   position and front EB. The project-default layout keeps today's left column, labelled
@@ -231,7 +234,8 @@ each streamer's `streamerTypeId`, so the frontend needs no extra call.
   because only some streamers (e.g. a GS2 one) may have it. The project tick remains as the
   default. Normal GS1 has its first EB after section 1, normal GS2 after section 2; the
   first-after setting is part of the type.
-- Streamer number cells in the heatmap are coloured by type.
+- Streamer number cells in the heatmap are coloured by type; the type name appears only in
+  the hover tooltip of the cell, not in the cell itself.
 - A second channel column on the opposite side, labelled `CH GS2`, appears when a GS2
   streamer is on the spread.
 
