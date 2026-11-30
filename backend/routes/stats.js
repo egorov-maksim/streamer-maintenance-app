@@ -115,13 +115,18 @@ function createStatsRouter(authMiddleware) {
         `SELECT COUNT(*) as count FROM cleaning_events${whereClause}`,
         params
       );
-      const totals = await getAsync(
-        `SELECT SUM(section_index_end - section_index_start + 1) as totalSections FROM cleaning_events${whereClause}`,
+      const perStreamer = await getAllCamelized(
+        `SELECT streamer_id, SUM(section_index_end - section_index_start + 1) AS sections FROM cleaning_events${whereClause} GROUP BY streamer_id`,
         params
       );
 
-      const totalSectionsCleaned = totals?.totalSections || 0;
-      const totalDistance = totalSectionsCleaned * sectionLength;
+      let totalSectionsCleaned = 0;
+      let totalDistance = 0;
+      for (const row of perStreamer) {
+        const sections = row.sections || 0;
+        totalSectionsCleaned += sections;
+        totalDistance += sections * (config.streamerGeometry[row.streamerId]?.sectionLength ?? sectionLength);
+      }
 
       const allEvents = await getAllCamelized(
         `SELECT streamer_id, section_index_start, section_index_end, section_type FROM cleaning_events${whereClause}`,
@@ -335,7 +340,11 @@ function createStatsRouter(authMiddleware) {
         (acc, r) => acc + (r.sectionIndexEnd - r.sectionIndexStart + 1),
         0
       );
-      const totalDistance = totalSectionsCleaned * sectionLength;
+      const lengthOf = (streamerId) => config.streamerGeometry[streamerId]?.sectionLength ?? sectionLength;
+      const totalDistance = rows.reduce(
+        (acc, r) => acc + (r.sectionIndexEnd - r.sectionIndexStart + 1) * lengthOf(r.streamerId),
+        0
+      );
       const lastCleaning = rows[0]?.cleanedAt || null;
 
       const uniqueSections = new Set();
@@ -343,7 +352,7 @@ function createStatsRouter(authMiddleware) {
       const uniqueTailSections = new Set();
       const byMethod = {};
       for (const r of rows) {
-        const len = (r.sectionIndexEnd - r.sectionIndexStart + 1) * sectionLength;
+        const len = (r.sectionIndexEnd - r.sectionIndexStart + 1) * lengthOf(r.streamerId);
         byMethod[r.cleaningMethod] = (byMethod[r.cleaningMethod] || 0) + len;
         const isTail = r.sectionType === "tail";
         const effectiveSections = sectionsPerCableMap[r.streamerId] ?? config.sectionsPerCable;

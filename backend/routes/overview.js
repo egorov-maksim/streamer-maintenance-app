@@ -15,13 +15,18 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_THRESHOLD_DAYS = 10;
 
 const WINDOW_SQL = "datetime(e.cleaned_at) >= datetime(?) AND datetime(e.cleaned_at) < datetime(?)";
-const METERS_SQL = "(e.section_index_end - e.section_index_start + 1) * COALESCE(p.section_length, 75)";
+// A streamer's own type section length wins over the project's.
+const STREAMER_LENGTH_JOINS =
+  "LEFT JOIN streamer_deployments sd ON sd.project_id = p.id AND sd.streamer_id = e.streamer_id " +
+  "LEFT JOIN streamer_types st ON st.id = sd.streamer_type_id AND st.project_id = p.id";
+const METERS_SQL = "(e.section_index_end - e.section_index_start + 1) * COALESCE(st.section_length, p.section_length, 75)";
 
 /** Events and distance (km) of all the vessel's projects within [from, to). */
 async function windowTotals(vessel, from, to) {
   const row = await getAsync(
     `SELECT COUNT(*) AS events, COALESCE(SUM(${METERS_SQL}), 0) AS meters
        FROM cleaning_events e JOIN projects p ON p.project_number = e.project_number
+       ${STREAMER_LENGTH_JOINS}
       WHERE p.vessel_tag = ? AND ${WINDOW_SQL}`,
     [vessel, from, to]
   );
@@ -150,6 +155,7 @@ function createOverviewRouter(authMiddleware) {
         getAllCamelized(
           `SELECT DATE(e.cleaned_at) AS date, SUM(${METERS_SQL}) AS meters
              FROM cleaning_events e JOIN projects p ON p.project_number = e.project_number
+                  ${STREAMER_LENGTH_JOINS}
             WHERE p.vessel_tag = ? AND ${WINDOW_SQL}
             GROUP BY DATE(e.cleaned_at) ORDER BY date ASC`,
           [vessel, start, end]
