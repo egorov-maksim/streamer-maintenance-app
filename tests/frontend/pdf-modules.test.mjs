@@ -93,3 +93,19 @@ describe("buildPdfModulePositions flag on, last section on a regular position", 
     expect(result.separatorRows).not.toContain(100);
   });
 });
+
+describe("buildPdfModulePositions with firstAfter", () => {
+  it("shifts the first EB behind section 2 (GS2: freq 3, 100 sections)", () => {
+    const { modulesBySection } = buildPdfModulePositions({
+      moduleFreq: 3,
+      maxSections: 100,
+      totalSections: 100,
+      firstAfter: 1,
+    });
+    expect(modulesBySection[0]).toBeNull();
+    expect(modulesBySection[1]).toBe(1);
+    expect(modulesBySection[4]).toBe(2);
+    expect(modulesBySection[99]).toBe(34);
+    expect(modulesBySection.filter((n) => n !== null)).toHaveLength(34);
+  });
+});

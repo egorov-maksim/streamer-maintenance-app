@@ -6,23 +6,6 @@
  */
 
 /**
- * Decides whether an EB module cell should be inserted after a given section.
- * A module appears at the first section, at every regular interval, and at the
- * last active section of this specific streamer — ensuring shorter streamers
- * always close with a final EB label rather than stopping mid-interval.
- *
- * @param {number} sectionNumber - 1-based section position within this streamer
- * @param {number} sectionCount  - total active sections for this streamer
- * @param {number} moduleFreq    - sections between regular EB placements (e.g. 4)
- * @returns {boolean}
- */
-export function shouldInsertModuleAfterSection(sectionNumber, sectionCount, moduleFreq) {
-  if (sectionNumber === 1) return true;
-  if (sectionNumber === sectionCount) return true;
-  return sectionNumber > 1 && (sectionNumber - 1) % moduleFreq === 0;
-}
-
-/**
  * Counts the total number of grid rows (or columns in horizontal mode) that a
  * single streamer occupies: one cell per active section, plus one cell per EB
  * module insertion, plus one cell per tail section.
@@ -33,18 +16,27 @@ export function shouldInsertModuleAfterSection(sectionNumber, sectionCount, modu
  * @param {number} moduleFreq    - EB module insertion frequency
  * @param {number} tailSections  - number of tail sections (0 when useRopeForTail)
  * @param {boolean} [ebFront=false] - project has an extra EB in front of the first section
+ * @param {number} [firstAfter=0] - 0-based section the first regular EB follows
  * @returns {number}
  */
-export function countHeatmapColumnRows(sectionCount, moduleFreq, tailSections, ebFront = false) {
-  let count = ebFront ? 1 : 0; // front EB cell directly before AS01
-  for (let s = 0; s < sectionCount; s++) {
-    count++; // section cell
-    if (shouldInsertModuleAfterSection(s + 1, sectionCount, moduleFreq)) {
-      count++; // module cell
-    }
-  }
-  count += tailSections;
-  return count;
+export function countHeatmapColumnRows(sectionCount, moduleFreq, tailSections, ebFront = false, firstAfter = 0) {
+  const modules = getModuleLayout(sectionCount, moduleFreq, ebFront, firstAfter).length;
+  return Math.max(0, Number(sectionCount) || 0) + modules + tailSections;
+}
+
+/**
+ * Decides whether an EB module cell follows a given section, through the one rule in getModuleLayout.
+ *
+ * @param {number} sectionNumber - 1-based section position within this streamer
+ * @param {number} sectionCount  - total active sections for this streamer
+ * @param {number} moduleFreq    - sections between regular EB placements (e.g. 4)
+ * @param {number} [firstAfter=0] - 0-based section the first regular EB follows
+ * @returns {boolean}
+ */
+export function shouldInsertModuleAfterSection(sectionNumber, sectionCount, moduleFreq, firstAfter = 0) {
+  return getModuleLayout(sectionCount, moduleFreq, false, firstAfter).some(
+    (module) => module.afterSection === sectionNumber - 1
+  );
 }
 
 /**
@@ -57,17 +49,21 @@ export function countHeatmapColumnRows(sectionCount, moduleFreq, tailSections, e
  * @param {number} sectionCount - active sections on this streamer
  * @param {number} moduleFreq - sections between regular EB placements (4 when not a positive integer)
  * @param {boolean} [ebFront=false] - project has an EB in front of AS01
+ * @param {number} [firstAfter=0] - 0-based section the first regular EB follows (clamped to 0..sections-1)
  * @returns {Array<{num: number, afterSection: number, kind: "front"|"first"|"regular"|"closing"}>}
  */
-export function getModuleLayout(sectionCount, moduleFreq, ebFront = false) {
+export function getModuleLayout(sectionCount, moduleFreq, ebFront = false, firstAfter = 0) {
   const sections = Number(sectionCount);
   if (!Number.isFinite(sections) || sections < 1) return [];
   const freq = Number.isInteger(moduleFreq) && moduleFreq > 0 ? moduleFreq : 4;
 
+  const rawFirst = Number.isFinite(Number(firstAfter)) ? Math.floor(Number(firstAfter)) : 0;
+  const first = Math.max(0, Math.min(rawFirst, sections - 1));
+
   const placed = [];
   if (ebFront) placed.push({ afterSection: -1, kind: "front" });
-  placed.push({ afterSection: 0, kind: "first" });
-  for (let section = freq; section < sections; section += freq) {
+  placed.push({ afterSection: first, kind: "first" });
+  for (let section = first + freq; section < sections; section += freq) {
     placed.push({ afterSection: section, kind: "regular" });
   }
   if (placed[placed.length - 1].afterSection !== sections - 1) {
@@ -88,14 +84,15 @@ export function getModuleLayout(sectionCount, moduleFreq, ebFront = false) {
  * @param {number} opts.maxSections - largest active section count over all streamers
  * @param {number} opts.totalSections - rows on the page (max sections plus tails)
  * @param {boolean} [opts.ebFront=false] - project has an EB in front of AS01
+ * @param {number} [opts.firstAfter=0] - 0-based section the first regular EB follows
  * @returns {{modulesBySection: Array<number|null>, separatorRows: number[], frontModuleNum: number|null}}
  */
-export function buildPdfModulePositions({ moduleFreq, maxSections, totalSections, ebFront = false }) {
+export function buildPdfModulePositions({ moduleFreq, maxSections, totalSections, ebFront = false, firstAfter = 0 }) {
   const modulesBySection = Array.from({ length: totalSections }, () => null);
   const separatorRows = [];
   let frontModuleNum = null;
 
-  for (const module of getModuleLayout(maxSections, moduleFreq, ebFront)) {
+  for (const module of getModuleLayout(maxSections, moduleFreq, ebFront, firstAfter)) {
     if (module.afterSection < 0) {
       frontModuleNum = module.num;
       continue;
@@ -104,4 +101,75 @@ export function buildPdfModulePositions({ moduleFreq, maxSections, totalSections
     if (module.num % 2 === 0 && module.kind !== "closing") separatorRows.push(module.afterSection);
   }
   return { modulesBySection, separatorRows, frontModuleNum };
+}
+
+/**
+ * Key identifying a streamer's cable layout (channel columns plus EB placement).
+ * moduleFirstAfter is the 1-based value from the geometry.
+ *
+ * @param {Object} g - streamer geometry from /api/config streamerGeometry
+ * @returns {string}
+ */
+export function layoutKey(g) {
+  return `${g.channelsPerSection}|${g.moduleFrequency}|${g.moduleFirstAfter}|${Boolean(g.ebFront)}`;
+}
+
+/**
+ * Groups streamers by distinct layout for the channel reference columns. The project-default layout
+ * comes first when any streamer uses it.
+ *
+ * @param {Array<{streamerId: number, geometry: Object}>} entries
+ * @param {Object} defaultGeometry - geometry of the project defaults
+ * @returns {Array<{key: string, label: string, geometry: Object, sectionCount: number, streamerIds: number[]}>}
+ */
+export function groupLayouts(entries, defaultGeometry) {
+  const defaultKey = layoutKey(defaultGeometry);
+  const groups = new Map();
+  for (const { streamerId, geometry } of entries) {
+    const key = layoutKey(geometry);
+    let group = groups.get(key);
+    if (!group) {
+      let label = "CH";
+      if (key !== defaultKey) {
+        label = `CH ${geometry.typeName || "default"}`;
+        if (Boolean(geometry.ebFront) !== Boolean(defaultGeometry.ebFront)) {
+          label += geometry.ebFront ? " (front eBird)" : " (no front eBird)";
+        }
+      }
+      group = { key, label, geometry, sectionCount: 0, streamerIds: [] };
+      groups.set(key, group);
+    }
+    group.sectionCount = Math.max(group.sectionCount, Number(geometry.sectionsPerCable) || 0);
+    group.streamerIds.push(streamerId);
+  }
+  const list = [...groups.values()];
+  const defaultIndex = list.findIndex((group) => group.key === defaultKey);
+  if (defaultIndex > 0) list.unshift(...list.splice(defaultIndex, 1));
+  return list;
+}
+
+/**
+ * Rows of the channel reference column in cable order.
+ * firstAfter is 0-based.
+ *
+ * @param {Object} opts
+ * @returns {Array<{kind: "front"|"module"|"section"|"tail", text: string, title: string}>}
+ */
+export function buildChannelRefRows({ sectionCount, moduleFreq, firstAfter = 0, ebFront = false, channelsPerSection, tailSections = 0 }) {
+  const rows = [];
+  const afters = new Set();
+  for (const module of getModuleLayout(sectionCount, moduleFreq, ebFront, firstAfter)) {
+    if (module.afterSection < 0) rows.push({ kind: "front", text: "\u2014", title: "eBird" });
+    else afters.add(module.afterSection);
+  }
+  for (let s = 0; s < sectionCount; s++) {
+    const from = s * channelsPerSection + 1;
+    const to = (s + 1) * channelsPerSection;
+    rows.push({ kind: "section", text: `${from}-${to}`, title: `Channels ${from}\u2013${to}` });
+    if (afters.has(s)) rows.push({ kind: "module", text: "\u2014", title: "eBird" });
+  }
+  for (let t = 0; t < tailSections; t++) {
+    rows.push({ kind: "tail", text: "---", title: "Tail Section (no channels)" });
+  }
+  return rows;
 }

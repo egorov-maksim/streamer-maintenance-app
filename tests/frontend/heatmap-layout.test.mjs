@@ -36,6 +36,26 @@ describe("getModuleLayout", () => {
     }
   });
 
+  it("deep-equals the backend with firstAfter 0..3 (sections 1..40, freq 1..6, flag on and off)", () => {
+    for (let sections = 1; sections <= 40; sections++) {
+      for (let freq = 1; freq <= 6; freq++) {
+        for (const flag of [false, true]) {
+          for (let firstAfter = 0; firstAfter <= 3; firstAfter++) {
+            expect(getModuleLayout(sections, freq, flag, firstAfter)).toEqual(
+              backendGetModuleLayout(sections, freq, flag, firstAfter)
+            );
+          }
+        }
+      }
+    }
+  });
+
+  it("matches the backend for out-of-range and odd firstAfter", () => {
+    for (const firstAfter of [-5, 99, 1.7, NaN, undefined, "2"]) {
+      expect(getModuleLayout(10, 3, false, firstAfter)).toEqual(backendGetModuleLayout(10, 3, false, firstAfter));
+    }
+  });
+
   it("matches the backend for degenerate input", () => {
     for (const sections of [0, -3, NaN, undefined, "x"]) {
       expect(getModuleLayout(sections, 4, true)).toEqual(backendGetModuleLayout(sections, 4, true));
@@ -68,7 +88,38 @@ describe("getModuleLayout", () => {
   });
 });
 
+describe("shouldInsertModuleAfterSection with firstAfter", () => {
+  it("follows the layout for every input", () => {
+    for (let count = 1; count <= 20; count++) {
+      for (let freq = 1; freq <= 5; freq++) {
+        for (let firstAfter = 0; firstAfter <= 3; firstAfter++) {
+          const afters = new Set(getModuleLayout(count, freq, false, firstAfter).map((m) => m.afterSection));
+          for (let n = 1; n <= count; n++) {
+            expect(shouldInsertModuleAfterSection(n, count, freq, firstAfter)).toBe(afters.has(n - 1));
+          }
+        }
+      }
+    }
+  });
+
+  it("with firstAfter 0 equals the frozen legacy rule", () => {
+    for (let count = 1; count <= 40; count++) {
+      for (let freq = 1; freq <= 6; freq++) {
+        for (let n = 1; n <= count; n++) {
+          const legacy = n === 1 || n === count || (n > 1 && (n - 1) % freq === 0);
+          expect(shouldInsertModuleAfterSection(n, count, freq)).toBe(legacy);
+        }
+      }
+    }
+  });
+});
+
 describe("countHeatmapColumnRows", () => {
+  it("counts GS1 and GS2 style layouts", () => {
+    expect(countHeatmapColumnRows(134, 4, 0)).toBe(134 + 35);
+    expect(countHeatmapColumnRows(100, 3, 0, false, 1)).toBe(134);
+  });
+
   it("keeps today's value for 107 sections, freq 4", () => {
     expect(countHeatmapColumnRows(107, 4, 0)).toBe(legacyCountHeatmapColumnRows(107, 4, 0));
     expect(countHeatmapColumnRows(107, 4, 0, true)).toBe(countHeatmapColumnRows(107, 4, 0) + 1);
