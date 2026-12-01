@@ -90,7 +90,8 @@ The **Streamer Maintenance Tracker** is a purpose-built solution for tracking cl
   - Sections per cable (typically 107) — the default active section count for every streamer
   - Per-streamer sections override — for spreads where some streamers are shorter or longer than the rest (set under Per-Streamer Deployment Configuration)
   - Section length in meters (for distance calculations)
-  - eBird module frequency (placement intervals)
+  - eBird module frequency (placement intervals) and first eBird after section
+  - Streamer types (per project): section length, eBird pattern, channels and colour per streamer design
   - Tail section options (5 tail sections or rope-only)
   - Channels per section
   - Vessel tag identifier
@@ -446,9 +447,21 @@ Configuration is changed on the dedicated **Config page** (SuperUser only); ther
 | Sections Override (per streamer) | blank | Active section count for one streamer when it differs from the default |
 | Section Length (m) | 75 | Length of each section for distance calculation |
 | eBird Frequency | 4 | EB module spacing (every N sections) |
+| First eBird after section | 1 | Number of active sections before the first eBird (1-based) |
 | Use Rope for Tail | true | Use rope (true) or add 5 tail sections (false) |
 | Channels per Section | 6 | Sensor channels per section |
 | Vessel Tag | (none; pick one of VIC, HYP, VAN, ATS, TAN, SOV, TET, TTN) | Vessel identifier for events |
+
+#### Streamer types
+
+Some arrays mix streamer designs (for example GS1 with 75 m sections and GS2 with 100 m sections). A **streamer type** is a named layout stored per project: name (up to 20 characters), section length, eBird spacing, first eBird after section, channels per section and a colour. Types are per project and start empty, so existing projects behave as before.
+
+- A streamer with no type uses the project's own settings.
+- Assign a type per streamer under **Per-Streamer Deployment Configuration**; an optional **Front eBird** dropdown overrides the project tick for one streamer (Project default / Yes / No).
+- The type's section length drives the distance of that streamer in statistics and the overview; EB numbering, EB ranges and EB cleaning limits follow the streamer's own pattern.
+- The heatmap colours the streamer header with the type colour, shows the type in the header tooltip and adds an extra `CH <type>` channel column per layout; the PDF adds an extra eBird strip per layout.
+- Changing a streamer's type recalculates its history (distance and EB labels).
+- A type that streamers still use cannot be deleted (409).
 
 ---
 
@@ -509,7 +522,7 @@ The PDF report includes:
   - `efficiency`: `status` (`ok`, `insufficient_uploads`, `no_events` or `no_active_project`), `reason`, `meanImprovementPct`, `improvedSharePct`, `distancePerCleaningDayKm`, `pairs` (up to 8 before/after upload pairs with `meanImprovementPct`, `improvedSharePct`, `cellsPaired`)
 
 ### Configuration
-- `GET /api/config` - Get current configuration
+- `GET /api/config` - Get current configuration (also `moduleFirstAfter`, `streamerGeometry` per streamer and `streamerTypes`)
 - `PUT /api/config` - Update configuration (SuperUser only)
 
 ### Projects
@@ -522,8 +535,12 @@ The PDF report includes:
 - `PUT /api/projects/:id/activate` - Set project as active for its vessel (SuperUser+)
 - `POST /api/projects/deactivate` - Clear active project for the vessel (SuperUser+)
 - `GET /api/projects/stats` - Get event counts by project
-- `GET /api/projects/:id/streamer-deployments` - Get per-streamer deployment config
-- `PUT /api/projects/:id/streamer-deployments` - Save per-streamer deployment config (upsert, SuperUser+)
+- `GET /api/projects/:id/streamer-deployments` - Get per-streamer deployment config (includes `streamerTypeId` and `ebFront`)
+- `PUT /api/projects/:id/streamer-deployments` - Save per-streamer deployment config (upsert, SuperUser+); omitted `streamerTypeId`/`ebFront` keep the stored value, `null` clears it
+- `GET /api/projects/:id/streamer-types` - List the project's streamer types
+- `POST /api/projects/:id/streamer-types` - Create a streamer type (SuperUser+)
+- `PUT /api/projects/:id/streamer-types/:typeId` - Update a streamer type (SuperUser+)
+- `DELETE /api/projects/:id/streamer-types/:typeId` - Delete a streamer type; 409 while streamers use it (SuperUser+)
 - `DELETE /api/projects/:id/streamer-deployments/:streamerId` - Clear a single streamer deployment
 - `POST /api/cleanup-streamers` - Delete events/deployments for streamers above configured max (GrandSuperUser+)
 

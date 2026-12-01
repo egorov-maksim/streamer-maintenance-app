@@ -3,6 +3,11 @@
 ## Unreleased
 
 ### New features
+- Streamer types per project (for example GS1 and GS2), each with a section length, eBird spacing, first eBird after section, channels per section and a colour. Types start empty and a streamer without a type uses the project settings, so existing projects are unchanged.
+- Per-streamer type assignment and an optional per-streamer front eBird override (Project default / Yes / No) in the streamer configuration.
+- New project setting "First eBird after section" (default 1).
+- Heatmap: streamer headers coloured by type, the type in the header tooltip, and an extra CH column per layout. PDF: an extra eBird strip per layout.
+- Stats and overview distance is calculated per streamer from its section length; EB ranges and EB cleaning limits follow each streamer's own pattern. Changing a streamer's type recalculates its history.
 - Optional per-project setting "Extra eBird in front of first section" (default off). When on, eBirds are renumbered by +1 so a streamer reads EB01, AS01, EB02, AS02..AS05, EB03 and so on; channels are unchanged. It applies to the heatmap, the planning page, EB ranges, the PDF export and eBird cleaning entry validation. Existing projects are unchanged.
 - With the front eBird on, an EB range reads as the eBirds in front of and behind the span, so AS01 alone is "EB02 - EB01". Projects without it keep today's labels.
 - With the front eBird on, the PDF heatmap labels EB01 above the first row.
