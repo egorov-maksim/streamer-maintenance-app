@@ -138,10 +138,12 @@ describe("getEBRangeForEvent", () => {
     }
   });
 
-  it("keeps the active config's layout for an event of another project", () => {
+  it("uses the event's own project layout for an event of another project", () => {
     const active = { ...base, ebFront: false, moduleFrequency: 4 };
     setConfig(active);
     setProjects([{ projectNumber: "A" }, { projectNumber: "B", ebFront: false, moduleFrequency: 6 }]);
-    expect(getEBRangeForEvent(evt("B"), active)).toBe(legacyEBRange(3, 6, active));
+    const own = legacyEBRange(3, 6, { ...active, moduleFrequency: 6 });
+    expect(own).not.toBe(legacyEBRange(3, 6, active));
+    expect(getEBRangeForEvent(evt("B"), active)).toBe(own);
   });
 });

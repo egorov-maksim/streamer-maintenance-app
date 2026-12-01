@@ -26,9 +26,13 @@ describe("EB range and EB cleaning limits follow the streamer's type", () => {
   });
 
   it("computes the EB range with the GS1 spacing", async () => {
-    expect((await range("start=5&end=9&streamerId=4")).body).toEqual({ ebRange: "EB04 - EB02" });
-    // Same span on GS2 (spacing 3, first after section 2) lands elsewhere.
-    expect((await range("start=5&end=9&streamerId=3")).body).toEqual({ ebRange: "EB04 - EB02" });
+    // GS1 (every 4, first after section 1): EBs after sections 1, 5, 9 -> AS08-AS09 sits between EB02 and EB03.
+    const gs1 = await range("start=7&end=8&streamerId=4");
+    expect(gs1.body).toEqual({ ebRange: "EB03 - EB02" });
+    // GS2 (every 3, first after section 2): EBs after sections 2, 5, 8, 11 -> EB03 - EB04.
+    const gs2 = await range("start=7&end=8&streamerId=3");
+    expect(gs2.body).toEqual({ ebRange: "EB04 - EB03" });
+    expect(gs1.body.ebRange).not.toBe(gs2.body.ebRange);
   });
 
   it("uses the project default without or with an unknown streamerId", async () => {

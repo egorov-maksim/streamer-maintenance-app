@@ -34,13 +34,15 @@ async function buildSectionsPerCableMap(projectId, numCables, defaultSections) {
  * Build the per-streamer geometry of a project: a streamer with a type takes the type's section
  * length / module spacing / first-after / channels, otherwise the project's own values. ebFront is
  * the streamer's own override when set, else the project tick.
- * @param {Object|null} projectRow camelized project row (null: app-config fallback via `fallback`)
+ * @param {Object} projectRow camelized project row (or an app-config stand-in with id null);
+ *   NULL section length / module spacing / channels fall back to the app config
  * @param {number} numCables
  * @param {Object} sectionsPerCableMap from buildSectionsPerCableMap
  * @returns {Promise<Object>} streamer number -> { typeId, typeName, color, ebFront, sectionLength,
  *   moduleFrequency, moduleFirstAfter (1-based), channelsPerSection, sectionsPerCable }
  */
 async function buildStreamerGeometryMap(projectRow, numCables, sectionsPerCableMap) {
+  const config = await loadConfig();
   const rows = projectRow?.id == null ? [] : await getAllCamelized(
     `SELECT d.streamer_id, d.eb_front AS deployment_eb_front, t.id AS type_id, t.name AS type_name, t.color AS type_color,
             t.section_length AS type_section_length, t.module_frequency AS type_module_frequency,
@@ -61,10 +63,10 @@ async function buildStreamerGeometryMap(projectRow, numCables, sectionsPerCableM
       typeName: hasType ? r.typeName : null,
       color: hasType ? r.typeColor : null,
       ebFront: r?.deploymentEbFront != null ? r.deploymentEbFront === 1 : projectEbFront,
-      sectionLength: hasType ? r.typeSectionLength : projectRow.sectionLength,
-      moduleFrequency: hasType ? r.typeModuleFrequency : projectRow.moduleFrequency,
+      sectionLength: hasType ? r.typeSectionLength : projectRow.sectionLength ?? config.sectionLength,
+      moduleFrequency: hasType ? r.typeModuleFrequency : projectRow.moduleFrequency ?? config.moduleFrequency,
       moduleFirstAfter: hasType ? r.typeModuleFirstAfter : projectRow.moduleFirstAfter ?? 1,
-      channelsPerSection: hasType ? r.typeChannelsPerSection : projectRow.channelsPerSection,
+      channelsPerSection: hasType ? r.typeChannelsPerSection : projectRow.channelsPerSection ?? config.channelsPerSection,
       sectionsPerCable: sectionsPerCableMap[i],
     };
   }

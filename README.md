@@ -460,7 +460,8 @@ Some arrays mix streamer designs (for example GS1 with 75 m sections and GS2 wit
 - Assign a type per streamer under **Per-Streamer Deployment Configuration**; an optional **Front eBird** dropdown overrides the project tick for one streamer (Project default / Yes / No).
 - The type's section length drives the distance of that streamer in statistics and the overview; EB numbering, EB ranges and EB cleaning limits follow the streamer's own pattern.
 - The heatmap colours the streamer header with the type colour, shows the type in the header tooltip and adds an extra `CH <type>` channel column per layout; the PDF adds an extra eBird strip per layout.
-- Changing a streamer's type recalculates its history (distance and EB labels).
+- Changing a streamer's type recalculates its history (distance and EB labels) for the active project.
+- Type-specific layout, section length and channel ranges apply while the project is active; for events of other projects the screens use that project's own default settings.
 - A type that streamers still use cannot be deleted (409).
 
 ---

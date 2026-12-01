@@ -110,8 +110,7 @@ export function getEBRangeForSectionRange(startSection, endSection, cfg, streame
 
 /**
  * EB range label for a logged event. For the active project the event's streamer geometry applies;
- * for other projects only the project's front-eBird flag and first-EB position are taken (the layout
- * is otherwise the active config's).
+ * for other projects that project's own layout (spacing, first EB, front-eBird flag) applies.
  * @param {Object} evt - event with streamerId, sectionIndexStart, sectionIndexEnd and projectNumber
  * @param {Object} cfg - active config
  * @returns {string}
@@ -121,9 +120,7 @@ export function getEBRangeForEvent(evt, cfg) {
   if (evt.streamerId != null && eventConfig?.streamerGeometry) {
     return getEBRangeForSectionRange(evt.sectionIndexStart, evt.sectionIndexEnd, { ...cfg, streamerGeometry: eventConfig.streamerGeometry }, evt.streamerId);
   }
-  const ebFront = Boolean(eventConfig?.ebFront);
-  const moduleFirstAfter = eventConfig?.moduleFirstAfter ?? cfg?.moduleFirstAfter;
-  return getEBRangeForSectionRange(evt.sectionIndexStart, evt.sectionIndexEnd, { ...cfg, ebFront, moduleFirstAfter });
+  return getEBRangeForSectionRange(evt.sectionIndexStart, evt.sectionIndexEnd, eventConfig);
 }
 
 /**

@@ -101,6 +101,24 @@ describe("streamer geometry lookups", () => {
   });
 });
 
+describe("getEBRangeForEvent for an event of an inactive project", () => {
+  afterEach(() => {
+    setConfig(null);
+    setProjects([]);
+  });
+
+  it("uses that project's own module spacing and first-after", () => {
+    const cfg = baseConfig({ activeProjectNumber: "NEW", moduleFrequency: 3, moduleFirstAfter: 2, streamerGeometry: {} });
+    setConfig(cfg);
+    setProjects([
+      { projectNumber: "NEW", numCables: 3, sectionsPerCable: 20, sectionLength: 75, moduleFrequency: 3, moduleFirstAfter: 2, channelsPerSection: 6 },
+      { projectNumber: "OLD", numCables: 3, sectionsPerCable: 20, sectionLength: 75, moduleFrequency: 4, moduleFirstAfter: 1, channelsPerSection: 6 },
+    ]);
+    // AS08-AS09 under OLD (every 4, first after 1): EBs after sections 5 and 9.
+    expect(getEBRangeForEvent({ streamerId: 1, projectNumber: "OLD", sectionIndexStart: 7, sectionIndexEnd: 8 }, cfg)).toBe("EB03 – EB02");
+  });
+});
+
 describe("computeStreamerTooltipData typeName", () => {
   it("returns the geometry type name or null", () => {
     const opts = { deployments: {}, lastCleaned: {}, streamerEvents: [] };

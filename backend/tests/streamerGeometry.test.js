@@ -53,6 +53,18 @@ describe("buildStreamerGeometryMap", () => {
     }
   });
 
+  it("falls back to the app-config defaults when the project row holds NULLs", async () => {
+    const p = await makeProject();
+    await runAsync("UPDATE projects SET section_length = NULL, module_frequency = NULL, channels_per_section = NULL WHERE id = ?", [p.id]);
+    await activateProject(p);
+    const cfg = await resolveEffectiveConfig({ vesselTag: "TTN" });
+    expect(cfg.streamerGeometry[1]).toMatchObject({ sectionLength: 75, moduleFrequency: 4, channelsPerSection: 6 });
+    const spc = await buildSectionsPerCableMap(p.id, 4, 107);
+    const nullRow = { ...row(p), sectionLength: null, moduleFrequency: null, channelsPerSection: null };
+    const geo = await buildStreamerGeometryMap(nullRow, 4, spc);
+    expect(geo[1]).toMatchObject({ sectionLength: 75, moduleFrequency: 4, channelsPerSection: 6 });
+  });
+
   it("resolveEffectiveConfig exposes project-level fields and the geometry", async () => {
     const p = await makeProject();
     await activateProject(p);
@@ -142,6 +154,16 @@ describe("streamer deployments type and EB-front", () => {
     expect(res.status).toBe(400);
     expect(res.body.error || res.body.message).toMatch(/streamer type/i);
     expect((await get()).body[2]).toBeUndefined();
+  });
+
+  it("rejects a non-object streamer entry with 400 and writes nothing", async () => {
+    expect((await put({ 2: 5 })).status).toBe(400);
+    expect((await put({ 2: "x" })).status).toBe(400);
+    expect((await put({ 2: null })).status).toBe(400);
+    expect((await put({ 2: [1] })).status).toBe(400);
+    const res = await put({ 1: { deploymentDate: "2026-01-01" }, 2: 5 });
+    expect(res.status).toBe(400);
+    expect(res.body.error || res.body.message).toMatch(/streamer 2/i);
   });
 
   it("rejects a non-integer streamerTypeId with 400", async () => {

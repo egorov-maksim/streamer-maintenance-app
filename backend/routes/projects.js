@@ -454,6 +454,9 @@ function createProjectsRouter(authMiddleware, superUserOnly) {
       const bodyData = humps.decamelizeKeys(req.body);
       for (const [streamerNum, data] of Object.entries(bodyData)) {
         const streamerId = parseInt(streamerNum, 10);
+        if (data === null || typeof data !== "object" || Array.isArray(data)) {
+          return sendError(res, 400, `Invalid deployment for streamer ${streamerNum}: must be an object`);
+        }
         const deploymentDate = data.deployment_date || null;
         const isCoatedVal =
           data.is_coated === true || data.is_coated === 1 ? 1 : data.is_coated === false || data.is_coated === 0 ? 0 : null;
