@@ -5,6 +5,10 @@ import {
   shouldInsertModuleAfterSection,
   computeStretchFactors,
   buildStretchedTracks,
+  stretchGeometryKey,
+  groupStretchFactor,
+  stretchedSpanUnits,
+  stretchReferenceCoreRows,
 } from "../../public/js/heatmap-layout.js";
 
 const require = createRequire(import.meta.url);
@@ -141,9 +145,19 @@ describe("countHeatmapColumnRows", () => {
   });
 });
 
+describe("stretchGeometryKey", () => {
+  it("joins section length, EB spacing, first EB and front EB", () => {
+    expect(stretchGeometryKey({ sectionLength: 75, moduleFrequency: 4, moduleFirstAfter: 1, ebFront: false, channelsPerSection: 6 }))
+      .toBe("75|4|1|0");
+    expect(stretchGeometryKey({ sectionLength: 100, moduleFrequency: 3, moduleFirstAfter: 2, ebFront: true })).toBe("100|3|2|1");
+  });
+});
+
 describe("computeStretchFactors", () => {
-  const gs1 = { id: 4, coreRows: 169, physicalLength: 134 * 75 };
-  const gs2 = { id: 1, coreRows: 134, physicalLength: 100 * 100 };
+  const GS1 = "75|4|1|0";
+  const GS2 = "100|3|2|0";
+  const gs1 = { id: 4, coreRows: 169, physicalLength: 134 * 75, geometryKey: GS1 };
+  const gs2 = { id: 1, coreRows: 134, physicalLength: 100 * 100, geometryKey: GS2 };
 
   it("stretches GS2 (100 x 100 m) to the core length of GS1 (134 x 75 m)", () => {
     const factors = computeStretchFactors([gs1, gs2]);
@@ -152,30 +166,59 @@ describe("computeStretchFactors", () => {
   });
 
   it("keeps a much shorter streamer at factor 1", () => {
-    const short = { id: 7, coreRows: 75, physicalLength: 60 * 75 };
-    const factors = computeStretchFactors([gs2, gs1, short]);
+    const short = { id: 7, coreRows: 75, physicalLength: 60 * 75, geometryKey: GS1 };
+    const shortOther = { id: 8, coreRows: 50, physicalLength: 40 * 100, geometryKey: GS2 };
+    const factors = computeStretchFactors([gs2, gs1, short, shortOther]);
     expect(factors.get(7)).toBe(1);
+    expect(factors.get(8)).toBe(1);
     expect(factors.get(1)).toBeCloseTo(169 / 134, 12);
     expect(factors.get(4)).toBe(1);
   });
 
   it("gives every streamer factor 1 when all are equal", () => {
-    const columns = [1, 2, 3].map((id) => ({ id, coreRows: 169, physicalLength: 10050 }));
+    const columns = [1, 2, 3].map((id) => ({ id, coreRows: 169, physicalLength: 10050, geometryKey: GS1 }));
     const factors = computeStretchFactors(columns);
     expect([...factors.values()]).toEqual([1, 1, 1]);
   });
 
-  it("chooses the reference by physical length even when it has fewer rows", () => {
-    const longer = { id: 2, coreRows: 135, physicalLength: 101 * 100 };
-    const factors = computeStretchFactors([gs1, longer]);
+  it("never stretches streamers of the same geometry with a different section count", () => {
+    const a = { id: 1, coreRows: 104 + 27, physicalLength: 104 * 75, geometryKey: GS1 };
+    const b = { id: 2, coreRows: 107 + 28, physicalLength: 107 * 75, geometryKey: GS1 };
+    const factors = computeStretchFactors([a, b]);
+    expect(factors.get(1)).toBe(1);
     expect(factors.get(2)).toBe(1);
-    expect(factors.get(4)).toBeCloseTo(135 / 169, 12);
   });
 
-  it("treats exactly 5% shorter as comparable and 5.1% as not", () => {
-    const ref = { id: 1, coreRows: 100, physicalLength: 1000 };
-    const atLimit = { id: 2, coreRows: 80, physicalLength: 950 };
-    const beyond = { id: 3, coreRows: 80, physicalLength: 949 };
+  it("stretches only the differing geometry when same-type streamers differ in length", () => {
+    const gs1Short = { id: 5, coreRows: 104 + 27, physicalLength: 104 * 75, geometryKey: GS1 };
+    const factors = computeStretchFactors([gs1, gs1Short, gs2]);
+    expect(factors.get(4)).toBe(1);
+    expect(factors.get(5)).toBe(1);
+    expect(factors.get(1)).toBeCloseTo(169 / 134, 12);
+  });
+
+  it("takes the streamer with the most core rows within tolerance of the longest as reference, so nothing shrinks", () => {
+    const gs2Long = { id: 2, coreRows: 135, physicalLength: 101 * 100, geometryKey: GS2 };
+    const factors = computeStretchFactors([gs2Long, gs1]);
+    expect(factors.get(4)).toBe(1);
+    expect(factors.get(2)).toBeCloseTo(169 / 135, 12);
+    for (const f of factors.values()) expect(f).toBeGreaterThanOrEqual(1);
+  });
+
+  it("breaks a tie on core rows by input order", () => {
+    const a = { id: 1, coreRows: 100, physicalLength: 1000, geometryKey: "a" };
+    const b = { id: 2, coreRows: 100, physicalLength: 990, geometryKey: "b" };
+    const c = { id: 3, coreRows: 80, physicalLength: 1000, geometryKey: "b" };
+    const factors = computeStretchFactors([a, b, c]);
+    expect(factors.get(1)).toBe(1);
+    expect(factors.get(2)).toBe(1);
+    expect(factors.get(3)).toBeCloseTo(100 / 80, 12);
+  });
+
+  it("treats exactly 5% shorter than the longest as comparable and 5.1% as not", () => {
+    const ref = { id: 1, coreRows: 100, physicalLength: 1000, geometryKey: "ref" };
+    const atLimit = { id: 2, coreRows: 80, physicalLength: 950, geometryKey: "other" };
+    const beyond = { id: 3, coreRows: 80, physicalLength: 949, geometryKey: "other" };
     const factors = computeStretchFactors([ref, atLimit, beyond]);
     expect(factors.get(2)).toBeCloseTo(100 / 80, 12);
     expect(factors.get(3)).toBe(1);
@@ -190,18 +233,83 @@ describe("computeStretchFactors", () => {
     expect(computeStretchFactors([]).size).toBe(0);
     expect(computeStretchFactors(null).size).toBe(0);
     const zeros = computeStretchFactors([
-      { id: 1, coreRows: 0, physicalLength: 0 },
-      { id: 2, coreRows: 10, physicalLength: 0 },
+      { id: 1, coreRows: 0, physicalLength: 0, geometryKey: "a" },
+      { id: 2, coreRows: 10, physicalLength: 0, geometryKey: "b" },
     ]);
     expect(zeros.get(1)).toBe(1);
     expect(zeros.get(2)).toBe(1);
     const noRows = computeStretchFactors([
-      { id: 1, coreRows: 10, physicalLength: 1000 },
-      { id: 2, coreRows: 0, physicalLength: 1000 },
-      { id: 3, coreRows: 8, physicalLength: NaN },
+      { id: 1, coreRows: 10, physicalLength: 1000, geometryKey: "a" },
+      { id: 2, coreRows: 0, physicalLength: 1000, geometryKey: "b" },
+      { id: 3, coreRows: 8, physicalLength: NaN, geometryKey: "b" },
     ]);
     expect(noRows.get(2)).toBe(1);
     expect(noRows.get(3)).toBe(1);
+  });
+});
+
+describe("stretchReferenceCoreRows", () => {
+  it("is the most core rows among streamers within tolerance of the longest", () => {
+    expect(stretchReferenceCoreRows([
+      { coreRows: 135, physicalLength: 10100 },
+      { coreRows: 169, physicalLength: 10050 },
+      { coreRows: 200, physicalLength: 5000 },
+    ])).toBe(169);
+  });
+
+  it("is 0 without valid columns", () => {
+    expect(stretchReferenceCoreRows([])).toBe(0);
+    expect(stretchReferenceCoreRows(null)).toBe(0);
+    expect(stretchReferenceCoreRows([{ coreRows: 0, physicalLength: 0 }])).toBe(0);
+  });
+});
+
+describe("groupStretchFactor", () => {
+  const sections = { 1: 100, 2: 98, 3: 100, 4: 134, 7: 60 };
+  const sectionsOf = (id) => sections[id];
+
+  it("uses the streamer with the most sections as representative, scaled to the group's own core rows", () => {
+    // Streamer 2 (98 sections) has another factor; the representative is 1 (100 sections, first of the tie).
+    const factorById = new Map([[2, 1], [1, 169 / 134], [3, 169 / 134]]);
+    const f = groupStretchFactor({ streamerIds: [2, 1, 3] }, { factorById, sectionsOf, groupCoreRows: 134, refCoreRows: 169 });
+    expect(f).toBeCloseTo(169 / 134, 12);
+    const unstretchedRep = new Map([[2, 1.3], [1, 1], [3, 1]]);
+    expect(groupStretchFactor({ streamerIds: [2, 1, 3] }, { factorById: unstretchedRep, sectionsOf, groupCoreRows: 134, refCoreRows: 169 }))
+      .toBe(1);
+  });
+
+  it("ends the channel column at the reference end even when its core rows differ from the representative's", () => {
+    const factorById = new Map([[1, 169 / 134]]);
+    const f = groupStretchFactor({ streamerIds: [1] }, { factorById, sectionsOf, groupCoreRows: 136, refCoreRows: 169 });
+    expect(f * 136).toBeCloseTo(169, 12);
+  });
+
+  it("returns 1 when the representative is not stretched", () => {
+    const factorById = new Map([[4, 1], [7, 1.2]]);
+    expect(groupStretchFactor({ streamerIds: [7, 4] }, { factorById, sectionsOf, groupCoreRows: 169, refCoreRows: 169 })).toBe(1);
+  });
+
+  it("returns 1 for a group without streamers or without core rows", () => {
+    const factorById = new Map([[1, 1.26]]);
+    expect(groupStretchFactor({ streamerIds: [] }, { factorById, sectionsOf, groupCoreRows: 134, refCoreRows: 169 })).toBe(1);
+    expect(groupStretchFactor({ streamerIds: [1] }, { factorById, sectionsOf, groupCoreRows: 0, refCoreRows: 169 })).toBe(1);
+  });
+});
+
+describe("stretchedSpanUnits", () => {
+  it("is the widest row in cell units: stretched core plus tails", () => {
+    expect(stretchedSpanUnits([{ coreRows: 169, factor: 1 }, { coreRows: 134, factor: 169 / 134 }, { coreRows: 76, factor: 1 }], 5))
+      .toBe(174);
+  });
+
+  it("equals the plain row count without stretch and is 0 for no rows", () => {
+    expect(stretchedSpanUnits([{ coreRows: 135, factor: 1 }, { coreRows: 139, factor: 1 }], 0)).toBe(139);
+    expect(stretchedSpanUnits([], 5)).toBe(0);
+  });
+
+  it("rounds away float noise so the cell width does not drop a pixel", () => {
+    // 3 * (0.1 / 0.3 * 10) is 10.000000000000002 in floating point.
+    expect(stretchedSpanUnits([{ coreRows: 3, factor: (0.1 / 0.3) * 10 }], 0)).toBe(10);
   });
 });
 

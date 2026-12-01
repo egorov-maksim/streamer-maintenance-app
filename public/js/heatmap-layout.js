@@ -148,34 +148,71 @@ export function groupLayouts(entries, defaultGeometry) {
   return list;
 }
 
+/** Normal row height (px) of a vertical heatmap cell. */
+export const HEATMAP_CELL_PX = 32;
+/** Row gap (px) between cells of a vertical heatmap column (.hm-col gap). */
+export const HEATMAP_ROW_GAP_PX = 4;
+/** Height (px) of the streamer / channel header cell of a vertical heatmap column. */
+export const HEATMAP_HEADER_PX = 36;
+
+/**
+ * Key of the cell geometry that decides how long a streamer's core is drawn: section length, EB
+ * spacing, first EB and front EB. Streamers with the same key are never stretched against each other.
+ *
+ * @param {Object} g - streamer geometry (getStreamerGeometry)
+ * @returns {string}
+ */
+export function stretchGeometryKey(g) {
+  return `${g.sectionLength}|${g.moduleFrequency}|${g.moduleFirstAfter}|${g.ebFront ? 1 : 0}`;
+}
+
 /**
  * Stretch factors that line up the end of each streamer's core cells (sections and EBs, no tails)
- * on the heatmap. The reference is the streamer with the greatest physical length; its core keeps
- * the normal cell size. A streamer whose physical length is within `tolerance` of the reference's
- * (e.g. a GS2 of 100 x 100 m next to a GS1 of 134 x 75 m) gets refCoreRows / coreRows, so its last
- * EB ends where the reference's does. Every other streamer (a much shorter override) keeps 1.
+ * on the heatmap. Streamers whose physical length is within `tolerance` of the longest one are
+ * comparable (e.g. a GS2 of 100 x 100 m next to a GS1 of 134 x 75 m); among them the one with the
+ * most core rows (first on a tie) is the reference and keeps the normal cell size. A comparable
+ * streamer of another geometry (stretchGeometryKey) gets refCoreRows / coreRows (always >= 1), so
+ * its last EB ends where the reference's does. Streamers of the reference's geometry, streamers
+ * outside the tolerance (a much shorter override) and degenerate entries keep 1.
  *
- * @param {Array<{id: *, coreRows: number, physicalLength: number}>} columns
+ * @param {Array<{id: *, coreRows: number, physicalLength: number, geometryKey: string}>} columns
  * @param {number} [tolerance=0.05] - largest relative length difference still stretched
- * @returns {Map<*, number>} factor per id (1 for the reference, non-comparable or degenerate input)
+ * @returns {Map<*, number>} factor per id
  */
 export function computeStretchFactors(columns, tolerance = 0.05) {
   const factors = new Map();
   const list = Array.isArray(columns) ? columns : [];
   for (const column of list) factors.set(column.id, 1);
 
-  const valid = list.filter(
-    (c) => Number.isFinite(c.coreRows) && c.coreRows > 0 && Number.isFinite(c.physicalLength) && c.physicalLength > 0
-  );
-  if (valid.length === 0) return factors;
-
-  const ref = valid.reduce((best, c) => (c.physicalLength > best.physicalLength ? c : best));
-  for (const column of valid) {
-    // Small epsilon so a difference of exactly `tolerance` counts despite float rounding.
-    const diff = Math.abs(column.physicalLength - ref.physicalLength) / ref.physicalLength;
-    if (diff <= tolerance + 1e-9) factors.set(column.id, ref.coreRows / column.coreRows);
+  const { comparable, ref } = findStretchReference(list, tolerance);
+  for (const column of comparable) {
+    if (column.geometryKey !== ref.geometryKey) factors.set(column.id, ref.coreRows / column.coreRows);
   }
   return factors;
+}
+
+/**
+ * Core rows of the stretch reference chosen by computeStretchFactors (0 when there is none).
+ *
+ * @param {Array<{coreRows: number, physicalLength: number}>} columns
+ * @param {number} [tolerance=0.05]
+ * @returns {number}
+ */
+export function stretchReferenceCoreRows(columns, tolerance = 0.05) {
+  return findStretchReference(Array.isArray(columns) ? columns : [], tolerance).ref?.coreRows ?? 0;
+}
+
+/** Comparable columns (within tolerance of the longest) and the reference among them (most core rows, first on a tie). */
+function findStretchReference(columns, tolerance) {
+  const valid = columns.filter(
+    (c) => Number.isFinite(c.coreRows) && c.coreRows > 0 && Number.isFinite(c.physicalLength) && c.physicalLength > 0
+  );
+  if (valid.length === 0) return { comparable: [], ref: null };
+  const longest = Math.max(...valid.map((c) => c.physicalLength));
+  // Small epsilon so a difference of exactly `tolerance` counts despite float rounding.
+  const comparable = valid.filter((c) => (longest - c.physicalLength) / longest <= tolerance + 1e-9);
+  const ref = comparable.reduce((best, c) => (c.coreRows > best.coreRows ? c : best));
+  return { comparable, ref };
 }
 
 /**
@@ -210,6 +247,43 @@ export function buildStretchedTracks({ coreRows, tailRows, factor, cell, cellPx,
   parts.push(`${last}px`);
   if (tailRows > 0) parts.push(`repeat(${tailRows}, ${cell})`);
   return parts.join(" ");
+}
+
+/**
+ * Stretch factor of a channel reference column/row (a groupLayouts group). The representative is
+ * the group's streamer with the most sections (first on a tie). When it is not stretched the
+ * group is not either; otherwise the factor makes the group's own core end at the reference end.
+ *
+ * @param {{streamerIds: number[]}} group
+ * @param {Object} opts
+ * @param {Map<number, number>} opts.factorById - from computeStretchFactors
+ * @param {function(number): number} opts.sectionsOf - effective section count of a streamer
+ * @param {number} opts.groupCoreRows - core rows of the group's channel column
+ * @param {number} opts.refCoreRows - core rows of the stretch reference
+ * @returns {number}
+ */
+export function groupStretchFactor(group, { factorById, sectionsOf, groupCoreRows, refCoreRows }) {
+  let representative = null;
+  for (const streamerId of group?.streamerIds || []) {
+    if (representative === null || sectionsOf(streamerId) > sectionsOf(representative)) representative = streamerId;
+  }
+  if (representative === null) return 1;
+  const factor = factorById.get(representative) ?? 1;
+  if (factor === 1 || !(groupCoreRows > 0) || !(refCoreRows > 0)) return 1;
+  return refCoreRows / groupCoreRows;
+}
+
+/**
+ * Length in cell units of the widest horizontal heatmap row: stretched core plus tails. Rounded to
+ * 1e-6 so float noise (e.g. 169.00000000000003) cannot shave a pixel off the computed cell width.
+ *
+ * @param {Array<{coreRows: number, factor: number}>} rows
+ * @param {number} tailRows
+ * @returns {number}
+ */
+export function stretchedSpanUnits(rows, tailRows) {
+  const widest = Math.max(0, ...rows.map((row) => row.coreRows * row.factor + tailRows));
+  return Math.round(widest * 1e6) / 1e6;
 }
 
 /** Width in mm of one EB label strip on the PDF heatmap pages. */
