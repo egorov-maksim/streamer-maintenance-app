@@ -14,6 +14,8 @@ import {
   getStreamerTypes,
   setOnTypesChanged,
   describeTypeChange,
+  describeClearDeployment,
+  buildTypeOptions,
   streamersWithEvents,
   parseTypeSelectValue,
   parseEbFrontSelectValue,
@@ -581,8 +583,8 @@ export async function renderStreamerDeploymentGrid() {
       (deployment.ebFront !== null && deployment.ebFront !== undefined);
     const typeValue = deployment.streamerTypeId != null ? String(deployment.streamerTypeId) : "";
     const ebFrontValue = deployment.ebFront === true ? "true" : deployment.ebFront === false ? "false" : "";
-    const typeOptions = types
-      .map((t) => `<option value="${t.id}" ${String(t.id) === typeValue ? "selected" : ""}>${escapeHtml(t.name)}</option>`)
+    const typeOptions = buildTypeOptions(types, deployment.streamerTypeId)
+      .map((o) => `<option value="${escapeHtml(o.value)}" ${o.selected ? "selected" : ""}>${escapeHtml(o.label)}</option>`)
       .join("");
     const deployDateValue = deployment.deploymentDate ? new Date(deployment.deploymentDate).toISOString().split("T")[0] : "";
     const coatingActive = deployment.isCoated === true ? "true" : deployment.isCoated === false ? "false" : "";
@@ -621,7 +623,6 @@ export async function renderStreamerDeploymentGrid() {
         <div class="streamer-input-group">
           <label for="streamer-type-select-${streamerNum}">🧬 Type</label>
           <select id="streamer-type-select-${streamerNum}" class="streamer-type-select" data-streamer="${streamerNum}" data-original="${typeValue}" ${disabledAttr}>
-            <option value="" ${typeValue === "" ? "selected" : ""}>Project default</option>
             ${typeOptions}
           </select>
         </div>
@@ -760,12 +761,30 @@ async function confirmLayoutChanges(activeProject, deployments, layoutChanges) {
 // Pending state for clear-one streamer modal
 let clearOneDeploymentPending = null;
 
-export function clearStreamerDeployment(projectId, streamerNum) {
+export async function clearStreamerDeployment(projectId, streamerNum) {
   if (!isSuperUser()) {
     showAccessDeniedToast("clear streamer configuration");
     return;
   }
-  showClearOneDeploymentModal(projectId, streamerNum);
+  // Clearing deletes the whole row, so a stored type / front-eBird override goes back to the
+  // project layout; warn when that recalculates the history of a streamer with events.
+  const stored = {
+    streamerTypeId: parseTypeSelectValue(document.querySelector(`.streamer-type-select[data-streamer="${streamerNum}"]`)?.dataset.original),
+    ebFront: parseEbFrontSelectValue(document.querySelector(`.streamer-ebfront-select[data-streamer="${streamerNum}"]`)?.dataset.original),
+  };
+  let warning = null;
+  const activeProject = projects.find((p) => p.isActive);
+  if (activeProject && describeClearDeployment(stored, true)) {
+    let projectEvents = events;
+    try {
+      projectEvents = await API.fetchEvents({ project: activeProject.projectNumber });
+    } catch (err) {
+      console.error("Failed to load events for the clear check", err);
+    }
+    const hasEvents = streamersWithEvents(projectEvents, activeProject.projectNumber).has(Number(streamerNum));
+    warning = describeClearDeployment(stored, hasEvents);
+  }
+  showClearOneDeploymentModal(projectId, streamerNum, warning);
 }
 
 // --- Set All Date modal ---
@@ -862,10 +881,15 @@ export function confirmClearAllDeployments() {
 }
 
 // --- Clear one streamer modal ---
-export function showClearOneDeploymentModal(projectId, streamerNum) {
+export function showClearOneDeploymentModal(projectId, streamerNum, warning = null) {
   clearOneDeploymentPending = { projectId, streamerNum };
   const messageEl = safeGet("clear-one-deployment-message");
   if (messageEl) messageEl.textContent = `Clear configuration for Streamer ${streamerNum}?`;
+  const warningEl = safeGet("clear-one-deployment-type-warning");
+  if (warningEl) {
+    warningEl.textContent = warning ? `It also resets its type and front eBird to the project setting. ${warning}` : "";
+    warningEl.classList.toggle("hidden", !warning);
+  }
   const modal = safeGet("clear-one-deployment-modal");
   if (modal) modal.classList.add("show");
 }
@@ -884,8 +908,8 @@ export async function confirmClearOneDeployment() {
   try {
     await API.deleteStreamerDeployment(projectId, streamerNum);
     showSuccessToast("Cleared", `Streamer ${streamerNum} configuration cleared`);
-    await renderStreamerTypes();
-    await renderStreamerDeploymentGrid();
+    // The row may have held a type / front-eBird override, so reload config and the heatmap too.
+    await refreshAfterLayoutChange();
   } catch (err) {
     console.error(err);
     showErrorToast("Clear Failed", "Could not clear configuration");

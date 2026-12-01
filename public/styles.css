@@ -2578,6 +2578,12 @@
   outline-offset: 2px;
 }
 
+.streamer-clear-type-warning {
+  display: block;
+  margin-top: 8px;
+  font-weight: 600;
+}
+
 .streamer-type-colour-label {
   font-size: 13px;
   font-weight: 500;

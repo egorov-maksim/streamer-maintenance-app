@@ -7,6 +7,8 @@ import {
   parseEbFrontSelectValue,
   TYPE_PALETTE,
   TYPE_CHANGE_WARNING,
+  buildTypeOptions,
+  describeClearDeployment,
 } from "../../public/js/streamer-types.js";
 
 const WARNING = "Changing this streamer's type or front eBird recalculates its past distance, EB labels and channel ranges.";
@@ -133,5 +135,43 @@ describe("select value parsing", () => {
     expect(parseEbFrontSelectValue("")).toBeNull();
     expect(parseEbFrontSelectValue("true")).toBe(true);
     expect(parseEbFrontSelectValue("false")).toBe(false);
+  });
+});
+
+describe("buildTypeOptions", () => {
+  const types = [{ id: 1, name: "GS1" }, { id: 2, name: "GS2" }];
+
+  it("lists project default then each type, selecting the stored id", () => {
+    expect(buildTypeOptions(types, 2)).toEqual([
+      { value: "", label: "Project default", selected: false },
+      { value: "1", label: "GS1", selected: false },
+      { value: "2", label: "GS2", selected: true },
+    ]);
+  });
+
+  it("selects project default when no type is stored", () => {
+    expect(buildTypeOptions(types, null)[0].selected).toBe(true);
+    expect(buildTypeOptions(types, undefined).filter((o) => o.selected)).toHaveLength(1);
+  });
+
+  it("keeps an unknown stored id as a selected placeholder", () => {
+    const opts = buildTypeOptions([], 7);
+    expect(opts).toEqual([
+      { value: "", label: "Project default", selected: false },
+      { value: "7", label: "Type #7 (unavailable)", selected: true },
+    ]);
+  });
+});
+
+describe("describeClearDeployment", () => {
+  it("warns when the streamer has a type or front eBird override and events", () => {
+    expect(describeClearDeployment({ streamerTypeId: 2, ebFront: null }, true)).toBe(WARNING);
+    expect(describeClearDeployment({ streamerTypeId: null, ebFront: false }, true)).toBe(WARNING);
+  });
+
+  it("says nothing without an override or without events", () => {
+    expect(describeClearDeployment({ streamerTypeId: null, ebFront: null }, true)).toBeNull();
+    expect(describeClearDeployment({ streamerTypeId: 2, ebFront: true }, false)).toBeNull();
+    expect(describeClearDeployment(undefined, true)).toBeNull();
   });
 });

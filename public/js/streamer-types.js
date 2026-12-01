@@ -48,6 +48,35 @@ export function describeTypeChange(prev, next, hasEvents) {
 }
 
 /**
+ * Warning text before "Clear" deletes a streamer's deployment row, which also drops its type and
+ * front-eBird override (back to the project layout).
+ * @param {{streamerTypeId?: number|null, ebFront?: boolean|null}|undefined} stored - values the card loaded
+ * @param {boolean} hasEvents
+ * @returns {string|null}
+ */
+export function describeClearDeployment(stored, hasEvents) {
+  return describeTypeChange(stored, { streamerTypeId: null, ebFront: null }, hasEvents);
+}
+
+/**
+ * Options of a streamer's Type select. A stored id that is not in the list (deleted type, or the
+ * list failed to load) stays selected as a placeholder so saving re-sends it instead of clearing it.
+ * Labels are plain text; escape them before putting them in markup.
+ * @param {Array<{id: number, name: string}>} types
+ * @param {number|null|undefined} selectedId
+ * @returns {Array<{value: string, label: string, selected: boolean}>}
+ */
+export function buildTypeOptions(types, selectedId) {
+  const selected = selectedId == null ? "" : String(selectedId);
+  const options = [{ value: "", label: "Project default", selected: selected === "" }];
+  for (const t of types || []) options.push({ value: String(t.id), label: t.name, selected: String(t.id) === selected });
+  if (selected !== "" && !options.some((o) => o.selected)) {
+    options.push({ value: selected, label: `Type #${selected} (unavailable)`, selected: true });
+  }
+  return options;
+}
+
+/**
  * First palette colour not used by another type (the edited one is ignored); the first colour when all are used.
  * @param {Array<{id: number, color: string}>} types
  * @param {number|null} [ignoreId]
@@ -117,6 +146,7 @@ let editingTypeId = null;
 let selectedColor = TYPE_PALETTE[0];
 let onTypesChanged = null;
 let bound = false;
+let typesLoadFailed = false; // toast a failed load once, not on every re-render
 
 /** Types of the active project as last loaded by renderStreamerTypes(). */
 export function getStreamerTypes() {
@@ -159,12 +189,16 @@ export async function renderStreamerTypes() {
   section.style.display = "block";
   const label = safeGet("streamer-types-project-label");
   if (label) label.textContent = `for ${project.projectNumber}`;
+  let loadFailed = false;
   try {
     currentTypes = await API.fetchStreamerTypes(project.id);
+    typesLoadFailed = false;
   } catch (err) {
     console.error("Failed to load streamer types", err);
-    showErrorToast("Streamer Types", err.message || "Failed to load streamer types.");
+    if (!typesLoadFailed) showErrorToast("Streamer Types", "Failed to load streamer types. Streamers keep their saved type.");
     currentTypes = [];
+    loadFailed = true;
+    typesLoadFailed = true;
   }
   const canEdit = isSuperUser();
   const addBtn = safeGet("btn-add-streamer-type");
@@ -172,7 +206,7 @@ export async function renderStreamerTypes() {
   body.replaceChildren();
   if (currentTypes.length === 0) {
     const tr = document.createElement("tr");
-    const td = cell("No types yet. Every streamer uses the project settings above.");
+    const td = cell(loadFailed ? "Could not load streamer types." : "No types yet. Every streamer uses the project settings above.");
     td.colSpan = 7;
     td.className = "text-muted";
     tr.appendChild(td);
