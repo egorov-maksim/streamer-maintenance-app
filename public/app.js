@@ -87,6 +87,8 @@ import {
   countHeatmapColumnRows,
   groupLayouts,
   buildChannelRefRows,
+  computeStretchFactors,
+  buildStretchedTracks,
 } from "./js/heatmap-layout.js";
 import {
   loadDisabledMethods,
@@ -1346,6 +1348,26 @@ async function renderHeatmap(preloadedLastCleaned = null, preloadedDeployments =
       ...layoutGroups.map((group) => columnRowsOf(group.sectionCount, group.geometry))
     );
 
+    // Streamers of about the same physical length (within 5%) are stretched so the end of their
+    // core cells (sections and EBs, not tails) lines up with the physically longest streamer,
+    // e.g. 100 x 100 m GS2 next to 134 x 75 m GS1. Much shorter streamers keep factor 1.
+    const coreRowsOf = (sectionCount, g) =>
+      countHeatmapColumnRows(sectionCount, g.moduleFrequency, 0, g.ebFront, firstAfterOf(g));
+    const stretchById = computeStretchFactors([...geometryById].map(([streamerId, g]) => {
+      const sectionCount = getEffectiveSectionsPerCable(streamerId);
+      return { id: streamerId, coreRows: coreRowsOf(sectionCount, g), physicalLength: sectionCount * (Number(g.sectionLength) || 0) };
+    }));
+    // A channel column/row takes the factor of its group's longest streamer.
+    const groupFactorOf = (group) => {
+      let representative = null;
+      for (const streamerId of group.streamerIds) {
+        if (representative === null || getEffectiveSectionsPerCable(streamerId) > getEffectiveSectionsPerCable(representative)) {
+          representative = streamerId;
+        }
+      }
+      return representative === null ? 1 : stretchById.get(representative) ?? 1;
+    };
+
     // Type colour on the streamer header (label text stays S<n>); typeless streamers keep today's look.
     const applyTypeHeaderColor = (labelEl, g) => {
       if (g.typeId == null || !g.color) return;
@@ -1374,7 +1396,15 @@ async function renderHeatmap(preloadedLastCleaned = null, preloadedDeployments =
       const LABEL_W = 40; // minimum readable width for the streamer label column
       const GAP_H = 1; // compact column gap (px)
       const containerContent = container.clientWidth - 16; // subtract container's 8px padding each side
-      const cellWidth = Math.max(1, Math.floor((containerContent - LABEL_W) / totalRows - GAP_H));
+      // Stretched rows end where the reference row ends, so the widest row in cell units
+      // (stretched core + tails) is what must fit; without stretch this equals totalRows.
+      const spanUnits = Math.round(Math.max(
+        0,
+        ...[...geometryById].map(([streamerId, g]) =>
+          coreRowsOf(getEffectiveSectionsPerCable(streamerId), g) * (stretchById.get(streamerId) ?? 1) + tailSections),
+        ...layoutGroups.map((group) => coreRowsOf(group.sectionCount, group.geometry) * groupFactorOf(group) + tailSections)
+      ) * 1e6) / 1e6;
+      const cellWidth = Math.max(1, Math.floor((containerContent - LABEL_W) / spanUnits - GAP_H));
 
       wrapper.className = 'hm-grid-horizontal';
       wrapper.style.width = '100%';
@@ -1387,8 +1417,12 @@ async function renderHeatmap(preloadedLastCleaned = null, preloadedDeployments =
       wrapper.style.setProperty('--hm-ch-row-h', `${chRowHeight}px`);
 
 
-      // CH row spans the full max-length grid so channel labels are always visible.
-      const maxColTemplate = `var(--hm-label-w, 40px) repeat(${totalRows}, var(--hm-cell-w, 52px))`;
+      // Column tracks of one row: label, core cells (stretched by factor), then tails. CH rows
+      // pad to the full max-length grid so channel labels are always visible.
+      const rowColumnTemplate = (coreRows, factor, minRows = 0) =>
+        `var(--hm-label-w, 40px) ${buildStretchedTracks({
+          coreRows, tailRows: tailSections, factor, cell: 'var(--hm-cell-w, 52px)', cellPx: cellWidth, gap: GAP_H, minRows,
+        })}`;
 
       // Helper: append the interleaved section/EB/tail cells for a single row.
       // sectionCount is the active section count for this row (determines loop bound
@@ -1419,7 +1453,9 @@ async function renderHeatmap(preloadedLastCleaned = null, preloadedDeployments =
         const channelsPerSection = group.geometry.channelsPerSection;
         const chRow = document.createElement('div');
         chRow.className = 'hm-row hm-row-ch';
-        chRow.style.gridTemplateColumns = maxColTemplate;
+        chRow.style.gridTemplateColumns = rowColumnTemplate(
+          coreRowsOf(group.sectionCount, group.geometry), groupFactorOf(group), totalRows
+        );
 
         const chCorner = document.createElement('div');
         chCorner.className = 'hm-row-label';
@@ -1510,7 +1546,7 @@ async function renderHeatmap(preloadedLastCleaned = null, preloadedDeployments =
           return cell;
         }, effectiveSections, geometry);
 
-        row.style.gridTemplateColumns = `var(--hm-label-w, 40px) repeat(${cellCount}, var(--hm-cell-w, 52px))`;
+        row.style.gridTemplateColumns = rowColumnTemplate(cellCount - tailSections, stretchById.get(streamerId) ?? 1);
         wrapper.appendChild(row);
       }
       layoutGroups.slice(1).forEach((group, i) => wrapper.appendChild(buildChRow(group, i + 1)));
@@ -1527,6 +1563,10 @@ async function renderHeatmap(preloadedLastCleaned = null, preloadedDeployments =
       // Signal cells to fill their column rather than using a fixed px width
       wrapper.style.setProperty('--hm-cell-w', '100%');
       wrapper.style.setProperty('--hm-cell-h', '32px');
+      // Row tracks of one column after the 36px header: core cells (stretched by factor), then
+      // tails at 32px. 4px is the .hm-col row gap.
+      const colRowTemplate = (coreRows, factor, minRows = 0) =>
+        buildStretchedTracks({ coreRows, tailRows: tailSections, factor, cell: '32px', cellPx: 32, gap: 4, minRows });
 
 
       // Channel reference column per layout: the first (project default when used) on the
@@ -1535,7 +1575,7 @@ async function renderHeatmap(preloadedLastCleaned = null, preloadedDeployments =
         const g = group.geometry;
         const channelCol = document.createElement('div');
         channelCol.className = index === 0 ? 'hm-col hm-col-channel' : 'hm-col hm-col-channel hm-col-channel-right';
-        channelCol.style.gridTemplateRows = `36px repeat(${totalRows}, 32px)`;
+        channelCol.style.gridTemplateRows = `36px ${colRowTemplate(coreRowsOf(group.sectionCount, g), groupFactorOf(group), totalRows)}`;
 
         const channelLabel = document.createElement('div');
         channelLabel.className = 'hm-col-label hm-col-label-channel';
@@ -1575,10 +1615,9 @@ async function renderHeatmap(preloadedLastCleaned = null, preloadedDeployments =
         const geometry = geometryById.get(streamerId);
         const firstAfter = firstAfterOf(geometry);
 
-        const colRows = columnRowsOf(effectiveSections, geometry);
         const col = document.createElement('div');
         col.className = 'hm-col';
-        col.style.gridTemplateRows = `36px repeat(${colRows}, 32px)`;
+        col.style.gridTemplateRows = `36px ${colRowTemplate(coreRowsOf(effectiveSections, geometry), stretchById.get(streamerId) ?? 1)}`;
 
         // Streamer header (with deployment data for tooltip)
         const label = document.createElement('div');

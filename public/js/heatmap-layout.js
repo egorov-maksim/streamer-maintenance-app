@@ -148,6 +148,70 @@ export function groupLayouts(entries, defaultGeometry) {
   return list;
 }
 
+/**
+ * Stretch factors that line up the end of each streamer's core cells (sections and EBs, no tails)
+ * on the heatmap. The reference is the streamer with the greatest physical length; its core keeps
+ * the normal cell size. A streamer whose physical length is within `tolerance` of the reference's
+ * (e.g. a GS2 of 100 x 100 m next to a GS1 of 134 x 75 m) gets refCoreRows / coreRows, so its last
+ * EB ends where the reference's does. Every other streamer (a much shorter override) keeps 1.
+ *
+ * @param {Array<{id: *, coreRows: number, physicalLength: number}>} columns
+ * @param {number} [tolerance=0.05] - largest relative length difference still stretched
+ * @returns {Map<*, number>} factor per id (1 for the reference, non-comparable or degenerate input)
+ */
+export function computeStretchFactors(columns, tolerance = 0.05) {
+  const factors = new Map();
+  const list = Array.isArray(columns) ? columns : [];
+  for (const column of list) factors.set(column.id, 1);
+
+  const valid = list.filter(
+    (c) => Number.isFinite(c.coreRows) && c.coreRows > 0 && Number.isFinite(c.physicalLength) && c.physicalLength > 0
+  );
+  if (valid.length === 0) return factors;
+
+  const ref = valid.reduce((best, c) => (c.physicalLength > best.physicalLength ? c : best));
+  for (const column of valid) {
+    // Small epsilon so a difference of exactly `tolerance` counts despite float rounding.
+    const diff = Math.abs(column.physicalLength - ref.physicalLength) / ref.physicalLength;
+    if (diff <= tolerance + 1e-9) factors.set(column.id, ref.coreRows / column.coreRows);
+  }
+  return factors;
+}
+
+/**
+ * Grid track list for one heatmap column (vertical) or row (horizontal): the core tracks
+ * stretched by `factor`, then the tail tracks at the normal size. The stretch applies to the
+ * cell pitch (cell + gap), so the stretched core spans exactly factor x the normal core. Core
+ * tracks are whole 1/64 px (the browser's layout unit) and the last one takes the remainder, so
+ * the closing EB ends at the same pixel as the reference's.
+ * With factor 1 the result is today's `repeat(n, cell)`, padded to `minRows` tracks.
+ *
+ * @param {Object} opts
+ * @param {number} opts.coreRows - section + EB tracks
+ * @param {number} opts.tailRows - tail tracks (never stretched)
+ * @param {number} opts.factor - stretch factor from computeStretchFactors
+ * @param {string} opts.cell - normal track size as CSS, e.g. "32px" or "var(--hm-cell-w, 52px)"
+ * @param {number} opts.cellPx - normal track size in px
+ * @param {number} opts.gap - gap between tracks in px
+ * @param {number} [opts.minRows=0] - pad an unstretched list to this many tracks
+ * @returns {string}
+ */
+export function buildStretchedTracks({ coreRows, tailRows, factor, cell, cellPx, gap, minRows = 0 }) {
+  if (!(coreRows > 0) || !Number.isFinite(factor) || factor <= 0 || factor === 1) {
+    return `repeat(${Math.max(Math.max(0, coreRows) + tailRows, minRows)}, ${cell})`;
+  }
+  const toUnit = (px) => Math.round(px * 64) / 64;
+  const pitch = cellPx + gap;
+  const coreSpan = factor * coreRows * pitch - gap;
+  const size = Math.max(0, toUnit(factor * pitch - gap));
+  const last = toUnit(coreSpan - (coreRows - 1) * (size + gap));
+  const parts = [];
+  if (coreRows > 1) parts.push(`repeat(${coreRows - 1}, ${size}px)`);
+  parts.push(`${last}px`);
+  if (tailRows > 0) parts.push(`repeat(${tailRows}, ${cell})`);
+  return parts.join(" ");
+}
+
 /** Width in mm of one EB label strip on the PDF heatmap pages. */
 export const PDF_EB_STRIP_WIDTH = 18;
 

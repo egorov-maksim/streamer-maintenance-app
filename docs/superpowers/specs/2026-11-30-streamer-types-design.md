@@ -201,6 +201,28 @@ each streamer's `streamerTypeId`, so the frontend needs no extra call.
   maths in the heatmap renderers (`app.js`, `planning-page.js`), `pdf-generator.js`,
   tooltips.
 
+#### Heatmap column stretch
+
+User feedback 2026-12-01: streamers of different types are about the same total length, so
+a GS2 column (100 x 100 m) should end with its last eBird in line with the last eBird of a
+GS1 column (134 x 75 m). Applies to the main and planning heatmaps, both orientations (not
+the PDF). Helpers: `computeStretchFactors` and `buildStretchedTracks` in
+`public/js/heatmap-layout.js`.
+
+1. A streamer's **core** is its section cells plus its EB cells (front EB included), i.e.
+   everything but tails. Physical length = effective sections x the streamer's section length.
+2. The **reference** is the streamer with the greatest physical length; its core keeps the
+   normal cell size (32px rows vertical, `--hm-cell-w` horizontal).
+3. A streamer within 5% of the reference's physical length gets the factor
+   `refCoreRows / coreRows` on all its core cells (on the cell pitch, gap included), so its
+   last core cell ends at the reference's. Others keep factor 1 and stay visibly shorter.
+   With no types (all streamers alike) every factor is 1 and the heatmap is unchanged.
+4. Tail cells are never stretched.
+5. A channel column/row uses the factor of the group's streamer with the most sections, so
+   channel labels stay aligned with their streamers. Headers and row labels are unchanged.
+6. Horizontal: core cells are `cellWidth x factor` wide; the cell width is computed so the
+   widest row (stretched core + tails, in cell units) fits the container.
+
 ### Compatibility and migration
 
 - Additive only: new table, new nullable column, one new column with default 1. No data

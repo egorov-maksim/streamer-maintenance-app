@@ -425,6 +425,16 @@
     transition: all 0.15s ease;
   }
   
+  /* Cells fill their grid track: the core tracks of a stretched streamer type are taller
+     (vertical) or wider (horizontal) than the normal cell size (see buildStretchedTracks). */
+  .hm-col > .hm-vcell {
+    height: auto;
+  }
+
+  .hm-row > .hm-vcell {
+    width: auto;
+  }
+
   .hm-vcell:hover:not(.hm-module):not(.hm-channel-ref):not(.hm-tail-ref):not(.hm-module-row) {
     transform: scale(1.08);
     box-shadow: 0 4px 8px rgba(0, 0, 0, 0.15);

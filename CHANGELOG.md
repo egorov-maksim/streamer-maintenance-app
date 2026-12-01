@@ -7,6 +7,7 @@
 - Per-streamer type assignment and an optional per-streamer front eBird override (Project default / Yes / No) in the streamer configuration.
 - New project setting "First eBird after section" (default 1).
 - Heatmap: streamer headers coloured by type, the type in the header tooltip, and an extra CH column per layout. PDF: an extra eBird strip per layout.
+- Heatmap: columns of streamers with longer sections are stretched so their last eBird lines up with the other streamers; much shorter streamers keep their size.
 - Stats and overview distance is calculated per streamer from its section length; EB ranges and EB cleaning limits follow each streamer's own pattern. Changing a streamer's type recalculates its history.
 - Optional per-project setting "Extra eBird in front of first section" (default off). When on, eBirds are renumbered by +1 so a streamer reads EB01, AS01, EB02, AS02..AS05, EB03 and so on; channels are unchanged. It applies to the heatmap, the planning page, EB ranges, the PDF export and eBird cleaning entry validation. Existing projects are unchanged.
 - With the front eBird on, an EB range reads as the eBirds in front of and behind the span, so AS01 alone is "EB02 - EB01". Projects without it keep today's labels.
