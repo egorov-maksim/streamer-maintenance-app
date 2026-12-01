@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS cleaning_events (
   -- clean count is the sum of this value over the events that cover it.
   cleaning_count INTEGER DEFAULT 1,
   project_number TEXT,
-  vessel_tag TEXT DEFAULT 'TTN',
+  vessel_tag TEXT,
   added_by_usertag TEXT,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY(project_number) REFERENCES projects(project_number) ON DELETE CASCADE
@@ -47,7 +47,7 @@ CREATE TABLE IF NOT EXISTS eb_cleaning_events (
   eb_number INTEGER NOT NULL,
   cleaned_at TEXT NOT NULL,
   project_number TEXT,
-  vessel_tag TEXT DEFAULT 'TTN',
+  vessel_tag TEXT,
   added_by_usertag TEXT,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY(project_number) REFERENCES projects(project_number) ON DELETE CASCADE
@@ -61,7 +61,7 @@ CREATE TABLE IF NOT EXISTS projects (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   project_number TEXT UNIQUE NOT NULL,
   project_name TEXT,
-  vessel_tag TEXT DEFAULT 'TTN',
+  vessel_tag TEXT,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   num_cables INTEGER DEFAULT 12,
   sections_per_cable INTEGER DEFAULT 107,
@@ -70,6 +70,7 @@ CREATE TABLE IF NOT EXISTS projects (
   channels_per_section INTEGER DEFAULT 6,
   use_rope_for_tail INTEGER DEFAULT 1,
   eb_front INTEGER DEFAULT 0,
+  module_first_after INTEGER DEFAULT 1,
   suggested_cleaning_threshold_days INTEGER DEFAULT 10,
   comments TEXT
 );
@@ -98,6 +99,23 @@ CREATE TABLE IF NOT EXISTS streamer_deployments (
 
 -- Index for streamer_deployments
 CREATE INDEX IF NOT EXISTS idx_streamer_deployments_project ON streamer_deployments(project_id);
+
+-- Named streamer types per project (GS1, GS2 ...): geometry and EB layout a streamer can pick.
+CREATE TABLE IF NOT EXISTS streamer_types (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id INTEGER NOT NULL,
+  name TEXT NOT NULL,
+  section_length INTEGER NOT NULL,
+  module_frequency INTEGER NOT NULL,
+  module_first_after INTEGER NOT NULL DEFAULT 1,
+  channels_per_section INTEGER NOT NULL,
+  color TEXT NOT NULL,
+  created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE,
+  UNIQUE(project_id, name)
+);
+
+CREATE INDEX IF NOT EXISTS idx_streamer_types_project ON streamer_types(project_id);
 
 -- User accounts, managed from the Config page. Seeded once from AUTH_USERS when empty.
 -- vessel_tag is NULL only for grandsuperuser (always global).

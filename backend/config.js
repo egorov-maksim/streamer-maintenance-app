@@ -11,7 +11,7 @@ const defaultConfig = {
   ebFront: false,
   channelsPerSection: 6,
   activeProjectNumber: null,
-  vesselTag: "TTN",
+  vesselTag: null,
 };
 
 // app_config stores every value as TEXT; these sets say how to read each known key back.

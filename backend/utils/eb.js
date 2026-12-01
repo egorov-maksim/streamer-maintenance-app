@@ -9,18 +9,23 @@
  * @param {number} sectionCount - active sections on this streamer
  * @param {number} moduleFreq - sections between regular EB placements (4 when not a positive integer)
  * @param {boolean} [ebFront=false] - project has an EB in front of AS01
+ * @param {number} [firstAfter=0] - 0-based section the first regular EB follows (clamped to 0..sections-1);
+ *   regular EBs then sit every moduleFreq sections after it
  * @returns {Array<{num: number, afterSection: number, kind: "front"|"first"|"regular"|"closing"}>}
  *   afterSection is the 0-based section the EB sits behind, -1 for the front EB
  */
-function getModuleLayout(sectionCount, moduleFreq, ebFront = false) {
+function getModuleLayout(sectionCount, moduleFreq, ebFront = false, firstAfter = 0) {
   const sections = Number(sectionCount);
   if (!Number.isFinite(sections) || sections < 1) return [];
   const freq = Number.isInteger(moduleFreq) && moduleFreq > 0 ? moduleFreq : 4;
 
+  const rawFirst = Number.isFinite(Number(firstAfter)) ? Math.floor(Number(firstAfter)) : 0;
+  const first = Math.max(0, Math.min(rawFirst, sections - 1));
+
   const placed = [];
   if (ebFront) placed.push({ afterSection: -1, kind: "front" });
-  placed.push({ afterSection: 0, kind: "first" });
-  for (let section = freq; section < sections; section += freq) {
+  placed.push({ afterSection: first, kind: "first" });
+  for (let section = first + freq; section < sections; section += freq) {
     placed.push({ afterSection: section, kind: "regular" });
   }
   // Closing EB on the last active section, matching the heatmap's isLastModule rule in app.js.
@@ -40,23 +45,29 @@ function getModuleLayout(sectionCount, moduleFreq, ebFront = false) {
  *
  * @param {number} startSection - Start section index (0-based)
  * @param {number} endSection - End section index (0-based)
- * @param {Object} config - Config with moduleFrequency, sectionsPerCable, ebFront
+ * @param {Object} config - Config with moduleFrequency, sectionsPerCable, ebFront, moduleFirstAfter (1-based, default 1)
  * @returns {string} Formatted EB range (e.g. "EB05 - EB02"), or a single EB when both ends map to the same module
  */
 function calculateEBRange(startSection, endSection, config) {
   const start = Math.max(0, Math.min(startSection, endSection));
   const end = Math.max(startSection, endSection);
-  const allModules = getModuleLayout(config.sectionsPerCable, config.moduleFrequency, Boolean(config.ebFront));
+  const allModules = getModuleLayout(
+    config.sectionsPerCable,
+    config.moduleFrequency,
+    Boolean(config.ebFront),
+    Math.max(0, (config.moduleFirstAfter ?? 1) - 1)
+  );
   const formatEB = (num) => `EB${String(num).padStart(2, "0")}`;
   if (allModules.length === 0) return formatEB(1);
 
-  // The first module sits at or before section 0, so one always exists at or before the start
-  // (with a front eBird the front EB sits at -1, so one always exists strictly in front of it).
+  // With the default first EB (at section 0) one always exists at or before the start (with a front
+  // eBird the front EB sits at -1, so one always exists strictly in front of it). When the first EB
+  // sits further back, spans in front of it use the first module as `before`.
   // A span that runs past the last active section ends at the closing module.
   const frontLimit = config.ebFront ? start - 1 : start;
   const before = allModules
     .filter((module) => module.afterSection <= frontLimit)
-    .sort((a, b) => b.afterSection - a.afterSection)[0];
+    .sort((a, b) => b.afterSection - a.afterSection)[0] || allModules[0];
 
   const after =
     allModules
@@ -74,10 +85,11 @@ function calculateEBRange(startSection, endSection, config) {
  * @param {number} sectionsPerCable - active sections on this streamer
  * @param {number} moduleFrequency - sections between regular EB placements
  * @param {boolean} [ebFront=false] - project has an EB in front of AS01
+ * @param {number} [firstAfter=0] - 0-based section the first regular EB follows
  * @returns {number} highest valid EB number (0 when the streamer has no sections)
  */
-function countEBModules(sectionsPerCable, moduleFrequency, ebFront = false) {
-  return getModuleLayout(sectionsPerCable, moduleFrequency, ebFront).length;
+function countEBModules(sectionsPerCable, moduleFrequency, ebFront = false, firstAfter = 0) {
+  return getModuleLayout(sectionsPerCable, moduleFrequency, ebFront, firstAfter).length;
 }
 
 module.exports = { getModuleLayout, calculateEBRange, countEBModules };

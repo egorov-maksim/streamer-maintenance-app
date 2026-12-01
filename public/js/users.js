@@ -7,6 +7,7 @@
 import * as API from "./api.js";
 import { safeGet, showErrorToast, showSuccessToast, escapeHtml } from "./ui.js";
 import { openModal, closeModal } from "./modals.js";
+import { fillVesselSelect } from "./vessels.js";
 
 const ROLE_LABELS = {
   grandsuperuser: "GrandSuperUser",
@@ -107,7 +108,7 @@ function syncVesselField() {
     if (hint) hint.textContent = "Accounts you create belong to your vessel.";
   } else {
     vesselInput.disabled = roleSel.disabled;
-    if (hint) hint.textContent = "Short vessel code, e.g. TTN.";
+    if (hint) hint.textContent = "Pick the vessel this account belongs to.";
   }
 }
 
@@ -149,7 +150,10 @@ function openUserModal(user = null) {
   roleSel.value = editing ? user.role : roles.includes("viewer") ? "viewer" : roles[0];
   roleSel.disabled = editing && !user.canChangeRole;
 
-  safeGet("user-vessel").value = editing ? user.vesselTag || "" : directory.ownVesselTag || "";
+  fillVesselSelect(safeGet("user-vessel"), {
+    placeholder: "Select vessel…",
+    current: editing ? user.vesselTag || "" : directory.ownVesselTag || "",
+  });
   syncVesselField();
 
   safeGet("user-self-note").classList.toggle("hidden", !(editing && user.isSelf));

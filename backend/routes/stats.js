@@ -1,7 +1,7 @@
 // routes/stats.js
 const express = require("express");
 const { getAsync, getAllCamelized, getOneCamelized } = require("../db");
-const { loadConfig, defaultConfig } = require("../config");
+const { loadConfig } = require("../config");
 const { resolveEffectiveConfig, buildSectionsPerCableMap } = require("../utils/effectiveConfig");
 const { collectCleanedSections } = require("../utils/cleanedSections");
 const { toInt, isSafeText } = require("../utils/validation");
@@ -31,7 +31,7 @@ async function getEffectiveConfig(req) {
   const config = await loadConfig();
   return resolveEffectiveConfig({
     projectNumber: req.query?.project,
-    vesselTag: req.vesselScope || config.vesselTag || defaultConfig.vesselTag,
+    vesselTag: req.vesselScope || config.vesselTag,
     vesselScope: req.vesselScope,
   });
 }
@@ -69,14 +69,20 @@ function createStatsRouter(authMiddleware) {
         return sendError(res, 400, "start and end query params required");
       }
       const config = await getEffectiveConfig(req);
-      const sectionsPerCable = config.sectionsPerCable ?? 107;
+      // A streamer's type decides its EB spacing, first EB and length; without one the project default applies.
+      const streamerId = toInt(req.query.streamerId, NaN);
+      const g = Number.isNaN(streamerId) ? undefined : config.streamerGeometry?.[streamerId];
+      const geometry = g
+        ? { sectionsPerCable: g.sectionsPerCable, moduleFrequency: g.moduleFrequency, moduleFirstAfter: g.moduleFirstAfter, ebFront: g.ebFront }
+        : { sectionsPerCable: config.sectionsPerCable, moduleFrequency: config.moduleFrequency, moduleFirstAfter: config.moduleFirstAfter, ebFront: config.ebFront };
+      const sectionsPerCable = geometry.sectionsPerCable ?? 107;
       const isTail =
         sectionType === "tail" ||
         (startSection >= sectionsPerCable && endSection >= sectionsPerCable);
       if (isTail) {
         return res.json({ ebRange: "—" });
       }
-      const ebRange = calculateEBRange(startSection, endSection, config);
+      const ebRange = calculateEBRange(startSection, endSection, geometry);
       res.json({ ebRange });
     } catch (err) {
       handleRouteError(res, err, "Failed to calculate EB range");
@@ -109,13 +115,18 @@ function createStatsRouter(authMiddleware) {
         `SELECT COUNT(*) as count FROM cleaning_events${whereClause}`,
         params
       );
-      const totals = await getAsync(
-        `SELECT SUM(section_index_end - section_index_start + 1) as totalSections FROM cleaning_events${whereClause}`,
+      const perStreamer = await getAllCamelized(
+        `SELECT streamer_id, SUM(section_index_end - section_index_start + 1) AS sections FROM cleaning_events${whereClause} GROUP BY streamer_id`,
         params
       );
 
-      const totalSectionsCleaned = totals?.totalSections || 0;
-      const totalDistance = totalSectionsCleaned * sectionLength;
+      let totalSectionsCleaned = 0;
+      let totalDistance = 0;
+      for (const row of perStreamer) {
+        const sections = row.sections || 0;
+        totalSectionsCleaned += sections;
+        totalDistance += sections * (config.streamerGeometry[row.streamerId]?.sectionLength ?? sectionLength);
+      }
 
       const allEvents = await getAllCamelized(
         `SELECT streamer_id, section_index_start, section_index_end, section_type FROM cleaning_events${whereClause}`,
@@ -329,7 +340,11 @@ function createStatsRouter(authMiddleware) {
         (acc, r) => acc + (r.sectionIndexEnd - r.sectionIndexStart + 1),
         0
       );
-      const totalDistance = totalSectionsCleaned * sectionLength;
+      const lengthOf = (streamerId) => config.streamerGeometry[streamerId]?.sectionLength ?? sectionLength;
+      const totalDistance = rows.reduce(
+        (acc, r) => acc + (r.sectionIndexEnd - r.sectionIndexStart + 1) * lengthOf(r.streamerId),
+        0
+      );
       const lastCleaning = rows[0]?.cleanedAt || null;
 
       const uniqueSections = new Set();
@@ -337,7 +352,7 @@ function createStatsRouter(authMiddleware) {
       const uniqueTailSections = new Set();
       const byMethod = {};
       for (const r of rows) {
-        const len = (r.sectionIndexEnd - r.sectionIndexStart + 1) * sectionLength;
+        const len = (r.sectionIndexEnd - r.sectionIndexStart + 1) * lengthOf(r.streamerId);
         byMethod[r.cleaningMethod] = (byMethod[r.cleaningMethod] || 0) + len;
         const isTail = r.sectionType === "tail";
         const effectiveSections = sectionsPerCableMap[r.streamerId] ?? config.sectionsPerCable;

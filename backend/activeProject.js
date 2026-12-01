@@ -2,7 +2,7 @@ const { getOneCamelized } = require("./db");
 
 /**
  * Resolve the active project for a vessel (Option C: vessel_context table).
- * @param {string} vesselTag - Vessel tag (e.g. "TTN", "V2")
+ * @param {string} vesselTag - Vessel tag (e.g. "VIC")
  * @returns {Promise<Object|null>} Active project row (camelCase) or null
  */
 async function getActiveProjectForVessel(vesselTag) {

@@ -44,7 +44,7 @@ export function parseCsvEventRows(dataRows, cfg) {
       method        = parts[4];
       dateTimeStr   = parts[5].replace(/"/g, "").trim();
       projectNumber = unquote(parts[6]);
-      vesselTag     = unquote(parts[7]) || "TTN";
+      vesselTag     = unquote(parts[7]) || null;
     } else if (parts.length >= 5) {
       streamerNum   = parseInt(parts[0], 10);
       startSection  = parseInt(parts[1], 10);
@@ -52,7 +52,7 @@ export function parseCsvEventRows(dataRows, cfg) {
       method        = parts[3];
       dateTimeStr   = parts[4].replace(/"/g, "").trim();
       projectNumber = unquote(parts[5]);
-      vesselTag     = unquote(parts[6]) || "TTN";
+      vesselTag     = unquote(parts[6]) || null;
       sectionType   = null;
     } else {
       parseErrorCount++;

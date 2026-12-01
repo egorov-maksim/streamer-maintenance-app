@@ -7,6 +7,7 @@ const { getActiveProjectForVessel } = require("../activeProject");
 const { requireValidId, toInt } = require("../utils/validation");
 const { sendError } = require("../utils/errors");
 const { isGlobalUser } = require("../middleware/auth");
+const { normalizeVesselTag, VESSEL_TAG_ERROR } = require("../vessels");
 
 /**
  * Create projects router (CRUD, activate, streamer-deployments, cleanup).
@@ -119,6 +120,7 @@ function createProjectsRouter(authMiddleware, superUserOnly) {
         channels_per_section,
         use_rope_for_tail,
         eb_front,
+        module_first_after,
         suggested_cleaning_threshold_days,
       } = bodyData;
 
@@ -126,22 +128,28 @@ function createProjectsRouter(authMiddleware, superUserOnly) {
         return sendError(res, 400, "Project number is required");
       }
 
+      const firstAfter = module_first_after == null ? 1 : toInt(module_first_after, NaN);
+      if (Number.isNaN(firstAfter) || firstAfter < 1) {
+        return sendError(res, 400, "moduleFirstAfter must be a whole number of at least 1");
+      }
+
       const created_at = new Date().toISOString();
 
       // Determine effective vessel tag:
       // - Global users may choose or fall back to default.
       // - Per-vessel users are always scoped to their vessel.
-      let effectiveVesselTag = vessel_tag || defaultConfig.vesselTag;
-      if (req.vesselScope) {
-        effectiveVesselTag = req.vesselScope;
+      let effectiveVesselTag = req.vesselScope;
+      if (!effectiveVesselTag) {
+        effectiveVesselTag = normalizeVesselTag(vessel_tag);
+        if (!effectiveVesselTag) return sendError(res, 400, VESSEL_TAG_ERROR);
       }
 
       const result = await runAsync(
         `INSERT INTO projects (
         project_number, project_name, vessel_tag, created_at,
         num_cables, sections_per_cable, section_length, module_frequency, channels_per_section, use_rope_for_tail, eb_front,
-        suggested_cleaning_threshold_days
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        module_first_after, suggested_cleaning_threshold_days
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           project_number,
           project_name || null,
@@ -154,6 +162,7 @@ function createProjectsRouter(authMiddleware, superUserOnly) {
           toInt(channels_per_section, defaultConfig.channelsPerSection),
           use_rope_for_tail === false ? 0 : 1,
           eb_front === true ? 1 : 0,
+          firstAfter,
           toInt(suggested_cleaning_threshold_days, 10),
         ]
       );
@@ -193,7 +202,8 @@ function createProjectsRouter(authMiddleware, superUserOnly) {
         return sendError(res, 403, "Cannot activate project from another vessel");
       }
 
-      const vesselTag = projectRow.vesselTag || defaultConfig.vesselTag;
+      const vesselTag = projectRow.vesselTag;
+      if (!vesselTag) return sendError(res, 400, "Project has no vessel tag");
       const updatedAt = new Date().toISOString();
       await runAsync(
         `INSERT INTO vessel_context (vessel_tag, active_project_id, updated_at) VALUES (?, ?, ?)
@@ -242,14 +252,22 @@ function createProjectsRouter(authMiddleware, superUserOnly) {
         channels_per_section,
         use_rope_for_tail,
         eb_front,
+        module_first_after,
         suggested_cleaning_threshold_days,
         comments,
       } = bodyData;
 
+      // Omitted keeps the stored value, like eb_front.
+      const firstAfter = module_first_after == null ? (existing.moduleFirstAfter ?? 1) : toInt(module_first_after, NaN);
+      if (Number.isNaN(firstAfter) || firstAfter < 1) {
+        return sendError(res, 400, "moduleFirstAfter must be a whole number of at least 1");
+      }
+
       // Determine effective vessel tag for update.
-      let effectiveVesselTag = vessel_tag || existing.vesselTag || defaultConfig.vesselTag;
-      if (req.vesselScope) {
-        effectiveVesselTag = req.vesselScope;
+      let effectiveVesselTag = req.vesselScope || existing.vesselTag;
+      if (!req.vesselScope && vessel_tag && vessel_tag !== existing.vesselTag) {
+        effectiveVesselTag = normalizeVesselTag(vessel_tag);
+        if (!effectiveVesselTag) return sendError(res, 400, VESSEL_TAG_ERROR);
       }
 
       await runAsync(
@@ -263,6 +281,7 @@ function createProjectsRouter(authMiddleware, superUserOnly) {
         channels_per_section = ?,
         use_rope_for_tail = ?,
         eb_front = ?,
+        module_first_after = ?,
         suggested_cleaning_threshold_days = ?,
         comments = ?
       WHERE id = ?`,
@@ -277,6 +296,7 @@ function createProjectsRouter(authMiddleware, superUserOnly) {
           use_rope_for_tail === false ? 0 : 1,
           // Omitted keeps the stored flag: the planning page saves projects without it.
           eb_front == null ? existing.ebFront : eb_front ? 1 : 0,
+          firstAfter,
           toInt(suggested_cleaning_threshold_days, existing.suggestedCleaningThresholdDays ?? 10),
           comments !== undefined ? comments : null,
           id,
@@ -286,7 +306,7 @@ function createProjectsRouter(authMiddleware, superUserOnly) {
       const updated = await getOneCamelized("SELECT * FROM projects WHERE id = ?", [id]);
       let isActive = false;
       if (updated) {
-        const activeForVessel = await getActiveProjectForVessel(updated.vesselTag || defaultConfig.vesselTag);
+        const activeForVessel = await getActiveProjectForVessel(updated.vesselTag);
         isActive = activeForVessel?.id === updated.id;
       }
       if (updated) {
@@ -399,7 +419,7 @@ function createProjectsRouter(authMiddleware, superUserOnly) {
       }
 
       const rows = await getAllCamelized(
-        "SELECT streamer_id, deployment_date, is_coated, sections_per_cable FROM streamer_deployments WHERE project_id = ?",
+        "SELECT streamer_id, deployment_date, is_coated, sections_per_cable, streamer_type_id, eb_front FROM streamer_deployments WHERE project_id = ?",
         [id]
       );
       const result = {};
@@ -409,6 +429,8 @@ function createProjectsRouter(authMiddleware, superUserOnly) {
           deploymentDate: row.deploymentDate || null,
           isCoated,
           sectionsPerCable: row.sectionsPerCable ?? null,
+          streamerTypeId: row.streamerTypeId ?? null,
+          ebFront: row.ebFront === 1 ? true : row.ebFront === 0 ? false : null,
         };
       }
       res.json(result);
@@ -432,6 +454,9 @@ function createProjectsRouter(authMiddleware, superUserOnly) {
       const bodyData = humps.decamelizeKeys(req.body);
       for (const [streamerNum, data] of Object.entries(bodyData)) {
         const streamerId = parseInt(streamerNum, 10);
+        if (data === null || typeof data !== "object" || Array.isArray(data)) {
+          return sendError(res, 400, `Invalid deployment for streamer ${streamerNum}: must be an object`);
+        }
         const deploymentDate = data.deployment_date || null;
         const isCoatedVal =
           data.is_coated === true || data.is_coated === 1 ? 1 : data.is_coated === false || data.is_coated === 0 ? 0 : null;
@@ -440,12 +465,34 @@ function createProjectsRouter(authMiddleware, superUserOnly) {
         if (sectionsVal !== null && (Number.isNaN(sectionsVal) || sectionsVal < 1)) {
           return sendError(res, 400, `Invalid sections_per_cable for streamer ${streamerId}: must be a positive integer`);
         }
+        // Absent key keeps the stored value, null clears it, a value sets it.
+        const hasType = "streamer_type_id" in data;
+        const hasEbFront = "eb_front" in data;
+        let typeIdVal = null;
+        if (hasType && data.streamer_type_id !== null) {
+          typeIdVal = data.streamer_type_id;
+          if (typeof typeIdVal !== "number" || !Number.isInteger(typeIdVal)) {
+            return sendError(res, 400, `Invalid streamer_type_id for streamer ${streamerId}: must be an integer or null`);
+          }
+          const type = await getAsync("SELECT id FROM streamer_types WHERE id = ? AND project_id = ?", [typeIdVal, id]);
+          if (!type) {
+            return sendError(res, 400, `Streamer type ${typeIdVal} does not belong to this project (streamer ${streamerId})`);
+          }
+        }
+        let ebFrontVal = null;
+        if (hasEbFront && data.eb_front !== null) {
+          if (data.eb_front === true || data.eb_front === 1) ebFrontVal = 1;
+          else if (data.eb_front === false || data.eb_front === 0) ebFrontVal = 0;
+          else return sendError(res, 400, `Invalid eb_front for streamer ${streamerId}: must be true, false or null`);
+        }
         await runAsync(
-          `INSERT INTO streamer_deployments (project_id, streamer_id, deployment_date, is_coated, sections_per_cable)
-         VALUES (?, ?, ?, ?, ?)
+          `INSERT INTO streamer_deployments (project_id, streamer_id, deployment_date, is_coated, sections_per_cable, streamer_type_id, eb_front)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(project_id, streamer_id)
-         DO UPDATE SET deployment_date = excluded.deployment_date, is_coated = excluded.is_coated, sections_per_cable = excluded.sections_per_cable`,
-          [id, streamerId, deploymentDate, isCoatedVal, sectionsVal]
+         DO UPDATE SET deployment_date = excluded.deployment_date, is_coated = excluded.is_coated, sections_per_cable = excluded.sections_per_cable,
+           streamer_type_id = CASE WHEN ? THEN excluded.streamer_type_id ELSE streamer_deployments.streamer_type_id END,
+           eb_front = CASE WHEN ? THEN excluded.eb_front ELSE streamer_deployments.eb_front END`,
+          [id, streamerId, deploymentDate, isCoatedVal, sectionsVal, typeIdVal, ebFrontVal, hasType ? 1 : 0, hasEbFront ? 1 : 0]
         );
       }
       res.json({ success: true });

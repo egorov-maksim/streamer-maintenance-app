@@ -140,7 +140,7 @@
             </div>
             <div class="help-parameter-item">
               <strong>Vessel Tag</strong>
-              Vessel code the project belongs to, such as `TTN`.
+              Vessel code the project belongs to, one of VIC, HYP, VAN, ATS, TAN, SOV, TET or TTN.
             </div>
           </div>
           <p class="info-text mt-12">
@@ -210,6 +210,9 @@
               <p class="help-parameter-desc">Optional active section count for this streamer only. Leave empty to use the project default from <strong>Active Sections per Streamer</strong>, or enter a value when this streamer differs from the others (if you have a configuration where any streamer has more sections than others).</p>
             </div>
           </div>
+          <p class="info-text mt-12">
+            <strong>Streamer types:</strong> if the spread mixes designs (for example GS1 and GS2), define types for the project with their own section length, eBird spacing, first eBird after section, channels per section and colour. Then pick a <strong>Type</strong> for each streamer; a streamer without a type uses the project settings. The <strong>Front eBird</strong> dropdown overrides the project tick for one streamer. On the heatmap each type adds its own <strong>CH &lt;type&gt;</strong> channel column, and the streamer header takes the type colour. Types apply while their project is active; for events of other projects the screens use that project's own default settings.
+          </p>
           <p class="info-text mt-12">
             The heatmap, planning view, and statistics use each streamer's effective section count. Streamers with fewer sections show inactive (grey) cells beyond their length; longer streamers can have more active cells than shorter ones in the same spread.
           </p>

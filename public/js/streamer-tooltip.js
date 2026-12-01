@@ -3,10 +3,10 @@
  * Used by the heatmap and testable in isolation.
  *
  * @param {number} streamerId
- * @param {{ deployments: object, lastCleaned: object, streamerEvents: Array<{ cleanedAt: string, streamerId: number }> }} opts
- * @returns {{ daysToFirstScraping: number|null, streamerEvents: Array, lastCleanedDate: string|null, coatingLabel: string, hasDeploymentDate: boolean }}
+ * @param {{ deployments: object, lastCleaned: object, streamerEvents: Array<{ cleanedAt: string, streamerId: number }>, geometry?: { typeName?: string|null } }} opts
+ * @returns {{ daysToFirstScraping: number|null, streamerEvents: Array, lastCleanedDate: string|null, coatingLabel: string, hasDeploymentDate: boolean, typeName: string|null }}
  */
-export function computeStreamerTooltipData(streamerId, { deployments, lastCleaned, streamerEvents }) {
+export function computeStreamerTooltipData(streamerId, { deployments, lastCleaned, streamerEvents, geometry }) {
   const deployment = deployments[streamerId] || {};
   const sectionDates = lastCleaned[streamerId] || [];
   const lastCleanedDate = sectionDates.length
@@ -33,5 +33,6 @@ export function computeStreamerTooltipData(streamerId, { deployments, lastCleane
     coatingLabel,
     hasDeploymentDate: !!deployment.deploymentDate,
     deployment,
+    typeName: geometry?.typeName ?? null,
   };
 }

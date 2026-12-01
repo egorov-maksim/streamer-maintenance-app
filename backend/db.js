@@ -58,9 +58,14 @@ function initDb(onReady) {
  */
 const COLUMN_MIGRATIONS = [
   { table: "projects", column: "eb_front", definition: "INTEGER DEFAULT 0" },
+  // 1-based section after which the first eBird sits (1 = on the first section)
+  { table: "projects", column: "module_first_after", definition: "INTEGER DEFAULT 1" },
   { table: "projects", column: "suggested_cleaning_threshold_days", definition: "INTEGER DEFAULT 10" },
   // Per-streamer section count override (longer cables in a project)
   { table: "streamer_deployments", column: "sections_per_cable", definition: "INTEGER" },
+  // Streamer type picked per streamer, and a per-streamer eBird-at-front override
+  { table: "streamer_deployments", column: "streamer_type_id", definition: "INTEGER" },
+  { table: "streamer_deployments", column: "eb_front", definition: "INTEGER" },
   // Water speed fields recorded at the time of RMS noise line acquisition
   { table: "noise_uploads", column: "water_speed_start", definition: "REAL" },
   { table: "noise_uploads", column: "water_speed_end", definition: "REAL" },
@@ -75,7 +80,19 @@ const COLUMN_MIGRATIONS = [
  * A failed migration is logged and the rest still run.
  * @returns {Promise<void>}
  */
-async function applyMigrations() {
+let migrationsRunning = null;
+function applyMigrations() {
+  // initDb can be called twice (server start-up and a test harness); concurrent runs would
+  // both see a column missing and the second ALTER would fail.
+  if (!migrationsRunning) {
+    migrationsRunning = runMigrations().finally(() => {
+      migrationsRunning = null;
+    });
+  }
+  return migrationsRunning;
+}
+
+async function runMigrations() {
   for (const { table, column, definition } of COLUMN_MIGRATIONS) {
     try {
       const columns = await allAsync(`PRAGMA table_info(${table})`);

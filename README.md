@@ -39,20 +39,20 @@ The **Streamer Maintenance Tracker** is a purpose-built solution for tracking cl
   - Format: `USERNAME:PASSWORD_HASH:ROLE:VESSEL_TAG`
     - `PASSWORD_HASH`: bcrypt hash of the password (plain-text passwords are not accepted) — see [Adding a user](#adding-a-user)
     - `ROLE`: `grandsuperuser`, `supervisor`, `superuser`, `admin`, or `viewer`
-    - `VESSEL_TAG`: short code for the vessel (e.g. `TTN`, `RAM`). Required for every role except `grandsuperuser` and `supervisor` (use `ALL`); an entry for another role without a vessel tag is skipped at startup
+    - `VESSEL_TAG`: short code for the vessel (e.g. `VIC`, `HYP`). Required for every role except `grandsuperuser` and `supervisor` (use `ALL`); an entry for another role without a vessel tag is skipped at startup
     - A fifth `GLOBAL` field from older `.env` files is ignored: only `grandsuperuser` is global
   - Examples:
     - `GrandRoot:<bcrypt-hash>:grandsuperuser:ALL` (grand superuser, all vessels)
     - `Fleet:<bcrypt-hash>:supervisor:ALL` (supervisor, read-only overview of all vessels)
-    - `TTNOBS:<bcrypt-hash>:superuser:TTN` (superuser for vessel `TTN`)
-    - `TTNView:<bcrypt-hash>:viewer:TTN` (viewer for vessel `TTN`)
+    - `TTNOBS:<bcrypt-hash>:superuser:VIC` (superuser for vessel `VIC`)
+    - `TTNView:<bcrypt-hash>:viewer:VIC` (viewer for vessel `VIC`)
 
 ### 📋 Project Management
 - **Multi-Project Tracking**: Create and manage multiple seismic survey projects
 - **Project-Specific Configuration**: Each project maintains its own streamer configuration
 - **Project Status**: Track active/inactive projects
 - **Project Analytics**: View event counts and cleaning history per project
-- **Vessel Tagging**: Associate projects with specific vessels (e.g., TTN, vessel names)
+- **Vessel Tagging**: Associate projects with specific vessels (one of VIC, HYP, VAN, ATS, TAN, SOV, TET, TTN)
 - **Project Filtering**: View events and statistics filtered by selected project
 
 ### 🗺️ Interactive Heat-Map Visualization
@@ -90,7 +90,8 @@ The **Streamer Maintenance Tracker** is a purpose-built solution for tracking cl
   - Sections per cable (typically 107) — the default active section count for every streamer
   - Per-streamer sections override — for spreads where some streamers are shorter or longer than the rest (set under Per-Streamer Deployment Configuration)
   - Section length in meters (for distance calculations)
-  - eBird module frequency (placement intervals)
+  - eBird module frequency (placement intervals) and first eBird after section
+  - Streamer types (per project): section length, eBird pattern, channels and colour per streamer design
   - Tail section options (5 tail sections or rope-only)
   - Channels per section
   - Vessel tag identifier
@@ -351,7 +352,7 @@ DB_FILE=./backend/streamer.db
 ALLOWED_ORIGINS=http://localhost:3000
 
 # Authentication (format: USERNAME:PASSWORD_HASH:ROLE:VESSEL_TAG, separated by commas)
-AUTH_USERS=GrandRoot:<bcrypt-hash>:grandsuperuser:ALL,TTNOBS:<bcrypt-hash>:superuser:TTN,TTNView:<bcrypt-hash>:viewer:TTN
+AUTH_USERS=GrandRoot:<bcrypt-hash>:grandsuperuser:ALL,TTNOBS:<bcrypt-hash>:superuser:VIC,TTNView:<bcrypt-hash>:viewer:VIC
 ```
 
 ### Adding a user
@@ -446,9 +447,22 @@ Configuration is changed on the dedicated **Config page** (SuperUser only); ther
 | Sections Override (per streamer) | blank | Active section count for one streamer when it differs from the default |
 | Section Length (m) | 75 | Length of each section for distance calculation |
 | eBird Frequency | 4 | EB module spacing (every N sections) |
+| First eBird after section | 1 | Number of active sections before the first eBird (1-based) |
 | Use Rope for Tail | true | Use rope (true) or add 5 tail sections (false) |
 | Channels per Section | 6 | Sensor channels per section |
-| Vessel Tag | TTN | Vessel identifier for events |
+| Vessel Tag | (none; pick one of VIC, HYP, VAN, ATS, TAN, SOV, TET, TTN) | Vessel identifier for events |
+
+#### Streamer types
+
+Some arrays mix streamer designs (for example GS1 with 75 m sections and GS2 with 100 m sections). A **streamer type** is a named layout stored per project: name (up to 20 characters), section length, eBird spacing, first eBird after section, channels per section and a colour. Types are per project and start empty, so existing projects behave as before.
+
+- A streamer with no type uses the project's own settings.
+- Assign a type per streamer under **Per-Streamer Deployment Configuration**; an optional **Front eBird** dropdown overrides the project tick for one streamer (Project default / Yes / No).
+- The type's section length drives the distance of that streamer in statistics and the overview; EB numbering, EB ranges and EB cleaning limits follow the streamer's own pattern.
+- The heatmap colours the streamer header with the type colour, shows the type in the header tooltip and adds an extra `CH <type>` channel column per layout; the PDF adds an extra eBird strip per layout.
+- Changing a streamer's type recalculates its history (distance and EB labels) for the active project.
+- Type-specific layout, section length and channel ranges apply while the project is active; for events of other projects the screens use that project's own default settings.
+- A type that streamers still use cannot be deleted (409).
 
 ---
 
@@ -501,7 +515,7 @@ The PDF report includes:
 
 ### Fleet overview (Supervisor, GrandSuperUser)
 - `GET /api/overview/vessels` - `{ vessels: [tag, ...] }`: every vessel that has a project
-- `GET /api/overview?vessel=TTN&days=30` - Overview of one vessel. `vessel` is required (`400` if missing, `404` if unknown); `days` is `7`, `30` (default) or `90` (`400` otherwise); `403` for any other role, `401` without a session
+- `GET /api/overview?vessel=VIC&days=30` - Overview of one vessel. `vessel` is required (`400` if missing, `404` if unknown); `days` is `7`, `30` (default) or `90` (`400` otherwise); `403` for any other role, `401` without a session
   - `project`: `{ projectNumber, projectName }` of the vessel's active project, or `null`
   - `freshness`: `lastCleaningAt`, `daysSinceLastCleaning`, `lastNoiseUploadAt`, `daysSinceLastNoiseUpload` (`null` when none)
   - `cleaning`: `coverage` (`pct`, `atWindowStartPct`, `deltaPoints`, `cleanedSections`, `totalSections`; `null` without an active project), `distanceKm` and `events` (KPI objects `{ value, previous, deltaPct }`: this period, the previous period and the relative change, `null` when not computable), `overdueSections` (`count`, `thresholdDays`, `totalActiveSections`), `dailyDistanceKm` (`[{ date, km }]`, one entry per UTC day of the period, `km` is 0 on days without cleaning)
@@ -509,7 +523,7 @@ The PDF report includes:
   - `efficiency`: `status` (`ok`, `insufficient_uploads`, `no_events` or `no_active_project`), `reason`, `meanImprovementPct`, `improvedSharePct`, `distancePerCleaningDayKm`, `pairs` (up to 8 before/after upload pairs with `meanImprovementPct`, `improvedSharePct`, `cellsPaired`)
 
 ### Configuration
-- `GET /api/config` - Get current configuration
+- `GET /api/config` - Get current configuration (also `moduleFirstAfter`, `streamerGeometry` per streamer and `streamerTypes`)
 - `PUT /api/config` - Update configuration (SuperUser only)
 
 ### Projects
@@ -522,8 +536,12 @@ The PDF report includes:
 - `PUT /api/projects/:id/activate` - Set project as active for its vessel (SuperUser+)
 - `POST /api/projects/deactivate` - Clear active project for the vessel (SuperUser+)
 - `GET /api/projects/stats` - Get event counts by project
-- `GET /api/projects/:id/streamer-deployments` - Get per-streamer deployment config
-- `PUT /api/projects/:id/streamer-deployments` - Save per-streamer deployment config (upsert, SuperUser+)
+- `GET /api/projects/:id/streamer-deployments` - Get per-streamer deployment config (includes `streamerTypeId` and `ebFront`)
+- `PUT /api/projects/:id/streamer-deployments` - Save per-streamer deployment config (upsert, SuperUser+); omitted `streamerTypeId`/`ebFront` keep the stored value, `null` clears it
+- `GET /api/projects/:id/streamer-types` - List the project's streamer types
+- `POST /api/projects/:id/streamer-types` - Create a streamer type (SuperUser+)
+- `PUT /api/projects/:id/streamer-types/:typeId` - Update a streamer type (SuperUser+)
+- `DELETE /api/projects/:id/streamer-types/:typeId` - Delete a streamer type; 409 while streamers use it (SuperUser+)
 - `DELETE /api/projects/:id/streamer-deployments/:streamerId` - Clear a single streamer deployment
 - `POST /api/cleanup-streamers` - Delete events/deployments for streamers above configured max (GrandSuperUser+)
 
@@ -589,8 +607,8 @@ npm start
 **Ensure CSV Format** (streamer 1-12). Exported CSV uses: Streamer Number, Section Type (active/tail), First Section, Last Section (1-based within type), Cleaning Method, Date & Time, Project Number, Vessel Tag. Legacy import accepts 5+ columns without Section Type (global 1-based indices; backend splits active/tail).
 ```
 streamer_id,section_index_start,section_index_end,cleaning_method,cleaned_at,project_number,vessel_tag
-1,0,5,rope,2024-01-01T10:00:00Z,PRJ-001,TTN
-2,10,15,scraper,2024-01-01T11:00:00Z,PRJ-001,TTN
+1,0,5,rope,2024-01-01T10:00:00Z,PRJ-001,VIC
+2,10,15,scraper,2024-01-01T11:00:00Z,PRJ-001,VIC
 ```
 
 ### Issue: Stats Not Updating

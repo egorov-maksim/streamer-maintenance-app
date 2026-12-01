@@ -3,16 +3,40 @@
  * Call initProjects({ refreshEverything, renderHeatmap, refreshStatsFiltered }) before using.
  */
 
-import { config, projects, setConfig, setProjects, setSelectedProjectFilter, currentUser, getActiveProject } from "./state.js";
+import { config, projects, events, setConfig, setProjects, setSelectedProjectFilter, currentUser, getActiveProject } from "./state.js";
 import * as API from "./api.js";
 import { safeGet, setStatus, showErrorToast, showWarningToast, showSuccessToast, showAccessDeniedToast, escapeHtml } from "./ui.js";
 import { isSuperUser, isGrandSuperUser } from "./auth.js";
 import { openModal, closeModal } from "./modals.js";
+import { fillVesselSelect } from "./vessels.js";
+import {
+  renderStreamerTypes,
+  getStreamerTypes,
+  setOnTypesChanged,
+  describeTypeChange,
+  describeClearDeployment,
+  buildTypeOptions,
+  streamersWithEvents,
+  parseTypeSelectValue,
+  parseEbFrontSelectValue,
+  confirmStreamerTypes,
+} from "./streamer-types.js";
 
 let refreshCallbacks = {};
 
 export function initProjects(callbacks = {}) {
   refreshCallbacks = callbacks;
+  fillVesselSelect(safeGet("new-project-vessel"), { current: currentUser?.vesselTag });
+  setOnTypesChanged(refreshAfterLayoutChange);
+}
+
+/** After a streamer type or a streamer's type/front eBird changed: fresh config, card, grid and heatmap. */
+async function refreshAfterLayoutChange() {
+  await loadConfig();
+  await renderStreamerTypes();
+  await renderStreamerDeploymentGrid();
+  if (refreshCallbacks.renderHeatmap) await refreshCallbacks.renderHeatmap();
+  if (refreshCallbacks.refreshStatsFiltered) await refreshCallbacks.refreshStatsFiltered();
 }
 
 async function refresh() {
@@ -40,6 +64,7 @@ export function populateConfigForm(cfg) {
   if (safeGet("cfg-sectionsPerCable")) safeGet("cfg-sectionsPerCable").value = cfg.sectionsPerCable;
   if (safeGet("cfg-sectionLength")) safeGet("cfg-sectionLength").value = cfg.sectionLength;
   if (safeGet("cfg-moduleFrequency")) safeGet("cfg-moduleFrequency").value = cfg.moduleFrequency;
+  if (safeGet("cfg-moduleFirstAfter")) safeGet("cfg-moduleFirstAfter").value = cfg.moduleFirstAfter ?? 1;
   if (safeGet("cfg-channelsPerSection")) safeGet("cfg-channelsPerSection").value = cfg.channelsPerSection;
   if (safeGet("cfg-useRopeForTail")) safeGet("cfg-useRopeForTail").value = cfg.useRopeForTail;
   if (safeGet("cfg-ebFront")) safeGet("cfg-ebFront").checked = Boolean(cfg.ebFront);
@@ -58,6 +83,7 @@ export function getConfigFromForm() {
     sectionsPerCable: parseInt(safeGet("cfg-sectionsPerCable")?.value, 10) || 107,
     sectionLength: parseInt(safeGet("cfg-sectionLength")?.value, 10) || 75,
     moduleFrequency: parseInt(safeGet("cfg-moduleFrequency")?.value, 10) || 4,
+    moduleFirstAfter: parseInt(safeGet("cfg-moduleFirstAfter")?.value, 10) || 1,
     channelsPerSection: parseInt(safeGet("cfg-channelsPerSection")?.value, 10) || 6,
     useRopeForTail: safeGet("cfg-useRopeForTail")?.value === "true",
     ebFront: Boolean(safeGet("cfg-ebFront")?.checked),
@@ -87,7 +113,7 @@ export async function saveProjectConfig(projectId) {
     const commentsEl = safeGet("project-comments");
     const body = {
       projectName: activeProject?.projectName || null,
-      vesselTag: activeProject?.vesselTag || "TTN",
+      vesselTag: activeProject?.vesselTag || null,
       ...formConfig,
       // Preserve the per-project suggestion threshold; it is not on this form.
       suggestedCleaningThresholdDays: config.suggestedCleaningThresholdDays ?? activeProject?.suggestedCleaningThresholdDays ?? 10,
@@ -123,7 +149,7 @@ export async function saveProjectComments() {
     const formConfig = getConfigFromForm();
     const body = {
       projectName: activeProject.projectName || null,
-      vesselTag: activeProject.vesselTag || "TTN",
+      vesselTag: activeProject.vesselTag || null,
       ...formConfig,
       // Preserve the per-project suggestion threshold; it is not on this form.
       suggestedCleaningThresholdDays: config.suggestedCleaningThresholdDays ?? activeProject.suggestedCleaningThresholdDays ?? 10,
@@ -163,6 +189,7 @@ export async function handleStreamerCountChange(previousNumCables, newNumCables)
       `Streamers ${newNumCables + 1}-${previousNumCables} are now hidden. Events and deployment data for those streamers still exist. ${isGrandSuperUser() ? 'Use "Cleanup orphaned streamers" to remove them.' : 'A GrandSuperUser can remove them with "Cleanup orphaned streamers".'}`
     );
   }
+  await renderStreamerTypes();
   await renderStreamerDeploymentGrid();
   if (refreshCallbacks.renderHeatmap) await refreshCallbacks.renderHeatmap();
 }
@@ -200,6 +227,7 @@ export async function performCleanupOrphanedStreamers() {
     });
     showSuccessToast("Cleanup complete", `Removed ${data.deletedEvents || 0} events and ${data.deletedDeployments || 0} deployment configs.`);
     await refresh();
+    await renderStreamerTypes();
     await renderStreamerDeploymentGrid();
   } catch (err) {
     console.error(err);
@@ -236,9 +264,13 @@ export async function createProject() {
   }
   const projectNumber = safeGet("new-project-number")?.value?.trim();
   const projectName = safeGet("new-project-name")?.value?.trim();
-  const vesselTag = safeGet("new-project-vessel")?.value?.trim() || "TTN";
+  const vesselTag = safeGet("new-project-vessel")?.value?.trim();
   if (!projectNumber) {
     setStatus(statusEl, "Project number is required", true);
+    return;
+  }
+  if (!vesselTag) {
+    setStatus(statusEl, "Select a vessel tag", true);
     return;
   }
   try {
@@ -250,7 +282,7 @@ export async function createProject() {
     });
     safeGet("new-project-number").value = "";
     safeGet("new-project-name").value = "";
-    safeGet("new-project-vessel").value = "TTN";
+    fillVesselSelect(safeGet("new-project-vessel"), { current: currentUser?.vesselTag });
     setStatus(statusEl, "✅ Project created with current configuration");
     await loadProjects();
   } catch (err) {
@@ -273,6 +305,7 @@ export async function activateProject(projectId) {
         sectionsPerCable: project.sectionsPerCable,
         sectionLength: project.sectionLength,
         moduleFrequency: project.moduleFrequency,
+        moduleFirstAfter: project.moduleFirstAfter ?? 1,
         channelsPerSection: project.channelsPerSection,
         useRopeForTail: project.useRopeForTail,
         ebFront: project.ebFront,
@@ -282,12 +315,15 @@ export async function activateProject(projectId) {
       setSelectedProjectFilter(String(project.projectNumber));
       document.documentElement.style.setProperty("--sections", config.sectionsPerCable);
       populateConfigForm(config);
+      // Fresh streamerTypes / streamerGeometry for the newly active project.
+      await loadConfig();
     }
     await loadProjects();
     updateActiveProjectBanner();
     updateConfigProjectLabel();
     showSuccessToast("Project Activated", `Streamer configuration loaded for ${project.projectNumber}.`);
     await refresh();
+    await renderStreamerTypes();
     await renderStreamerDeploymentGrid();
   } catch (err) {
     console.error(err);
@@ -320,6 +356,7 @@ export async function clearActiveProject() {
     updateConfigProjectLabel();
     const section = safeGet("streamer-deployment-section");
     if (section) section.style.display = "none";
+    await renderStreamerTypes();
     showSuccessToast("Project Cleared", "Using global configuration.");
     await refresh();
   } catch (err) {
@@ -418,7 +455,7 @@ export function renderProjectList() {
           <div class="project-item-info">
             <span class="project-number">${escapeHtml(p.projectNumber)}</span>
             ${p.projectName ? `<span class="project-name">${escapeHtml(p.projectName)}</span>` : ""}
-            <span class="project-vessel">${escapeHtml(p.vesselTag || "TTN")}</span>
+            <span class="project-vessel">${escapeHtml(p.vesselTag || "—")}</span>
             <span class="project-event-count" title="Events in this project">${eventCount} events</span>
             ${isActive ? '<span class="badge badge-active">Active</span>' : ""}
           </div>
@@ -473,7 +510,7 @@ export function updateActiveProjectBanner() {
   const activeProject = projects.find((p) => p.isActive === true);
   if (activeProject) {
     nameEl.textContent = activeProject.projectName ? `${activeProject.projectNumber} - ${activeProject.projectName}` : activeProject.projectNumber;
-    vesselEl.textContent = `[${activeProject.vesselTag || "TTN"}]`;
+    vesselEl.textContent = `[${activeProject.vesselTag || "—"}]`;
     banner.classList.add("has-project");
     if (clearBtn && isGrandSuperUser()) clearBtn.classList.remove("hidden");
     if (commentsEl) {
@@ -533,10 +570,22 @@ export async function renderStreamerDeploymentGrid() {
     console.error("Failed to load streamer deployments", err);
     showErrorToast("Deployments Error", "Failed to load streamer deployment data.");
   }
+  const types = getStreamerTypes();
+  const disabledAttr = !isSuperUser() ? "disabled" : "";
   container.innerHTML = "";
   for (let streamerNum = 1; streamerNum <= numCables; streamerNum++) {
     const deployment = deployments[streamerNum] || {};
-    const hasConfig = deployment.deploymentDate || (deployment.isCoated !== null && deployment.isCoated !== undefined) || deployment.sectionsPerCable != null;
+    const hasConfig =
+      deployment.deploymentDate ||
+      (deployment.isCoated !== null && deployment.isCoated !== undefined) ||
+      deployment.sectionsPerCable != null ||
+      deployment.streamerTypeId != null ||
+      (deployment.ebFront !== null && deployment.ebFront !== undefined);
+    const typeValue = deployment.streamerTypeId != null ? String(deployment.streamerTypeId) : "";
+    const ebFrontValue = deployment.ebFront === true ? "true" : deployment.ebFront === false ? "false" : "";
+    const typeOptions = buildTypeOptions(types, deployment.streamerTypeId)
+      .map((o) => `<option value="${escapeHtml(o.value)}" ${o.selected ? "selected" : ""}>${escapeHtml(o.label)}</option>`)
+      .join("");
     const deployDateValue = deployment.deploymentDate ? new Date(deployment.deploymentDate).toISOString().split("T")[0] : "";
     const coatingActive = deployment.isCoated === true ? "true" : deployment.isCoated === false ? "false" : "";
     const sectionsOverrideValue = deployment.sectionsPerCable != null ? String(deployment.sectionsPerCable) : "";
@@ -570,6 +619,20 @@ export async function renderStreamerDeploymentGrid() {
           <input type="number" class="streamer-sections-override" data-streamer="${streamerNum}"
             placeholder="${config.sectionsPerCable}" value="${sectionsOverrideValue}" min="1"
             ${!isSuperUser() ? "disabled" : ""} />
+        </div>
+        <div class="streamer-input-group">
+          <label for="streamer-type-select-${streamerNum}">🧬 Type</label>
+          <select id="streamer-type-select-${streamerNum}" class="streamer-type-select" data-streamer="${streamerNum}" data-original="${typeValue}" ${disabledAttr}>
+            ${typeOptions}
+          </select>
+        </div>
+        <div class="streamer-input-group">
+          <label for="streamer-ebfront-select-${streamerNum}">🐦 Front eBird</label>
+          <select id="streamer-ebfront-select-${streamerNum}" class="streamer-ebfront-select" data-streamer="${streamerNum}" data-original="${ebFrontValue}" ${disabledAttr}>
+            <option value="" ${ebFrontValue === "" ? "selected" : ""}>Project setting</option>
+            <option value="true" ${ebFrontValue === "true" ? "selected" : ""}>Yes</option>
+            <option value="false" ${ebFrontValue === "false" ? "selected" : ""}>No</option>
+          </select>
         </div>
       </div>
       ${isSuperUser() && hasConfig ? `<div class="streamer-card-actions"><button type="button" class="btn-icon btn-clear streamer-card-clear" data-streamer="${streamerNum}" title="Clear configuration">🗑️ Clear</button></div>` : ""}
@@ -622,13 +685,30 @@ export async function saveStreamerDeployments() {
     const parsed = input.value.trim() ? parseInt(input.value.trim(), 10) : null;
     deployments[streamerNum].sectionsPerCable = parsed && parsed > 0 ? parsed : null;
   });
+  // Type and front eBird: remember which streamers changed so the user can be warned.
+  const layoutChanges = {};
+  document.querySelectorAll(".streamer-type-select").forEach((select) => {
+    const streamerNum = select.dataset.streamer;
+    if (!deployments[streamerNum]) deployments[streamerNum] = {};
+    deployments[streamerNum].streamerTypeId = parseTypeSelectValue(select.value);
+    layoutChanges[streamerNum] = { ...layoutChanges[streamerNum], prevType: parseTypeSelectValue(select.dataset.original) };
+  });
+  document.querySelectorAll(".streamer-ebfront-select").forEach((select) => {
+    const streamerNum = select.dataset.streamer;
+    if (!deployments[streamerNum]) deployments[streamerNum] = {};
+    deployments[streamerNum].ebFront = parseEbFrontSelectValue(select.value);
+    layoutChanges[streamerNum] = { ...layoutChanges[streamerNum], prevEbFront: parseEbFrontSelectValue(select.dataset.original) };
+  });
+  if (!(await confirmLayoutChanges(activeProject, deployments, layoutChanges))) {
+    setStatus(statusEl, "Save cancelled", false);
+    return;
+  }
   try {
     setStatus(statusEl, "Saving configurations...", false);
     await API.updateStreamerDeployments(activeProject.id, deployments);
     setStatus(statusEl, "✓ Configurations saved successfully");
     showSuccessToast("Saved", "Streamer deployment configurations updated");
-    await renderStreamerDeploymentGrid();
-    if (refreshCallbacks.refreshStatsFiltered) await refreshCallbacks.refreshStatsFiltered();
+    await refreshAfterLayoutChange();
   } catch (err) {
     console.error(err);
     setStatus(statusEl, "Failed to save configurations", true);
@@ -636,15 +716,75 @@ export async function saveStreamerDeployments() {
   }
 }
 
+/**
+ * Asks once before saving when a streamer with cleaning events in the project gets another
+ * type or front-eBird setting. Resolves true to go ahead.
+ */
+async function confirmLayoutChanges(activeProject, deployments, layoutChanges) {
+  const changed = Object.keys(layoutChanges).filter((num) => {
+    const prev = { streamerTypeId: layoutChanges[num].prevType, ebFront: layoutChanges[num].prevEbFront };
+    const next = { streamerTypeId: deployments[num].streamerTypeId, ebFront: deployments[num].ebFront };
+    return describeTypeChange(prev, next, true) !== null;
+  });
+  if (changed.length === 0) return true;
+  // The config page does not keep events in state, so ask the server; fall back to state.
+  let projectEvents = events;
+  try {
+    projectEvents = await API.fetchEvents({ project: activeProject.projectNumber });
+  } catch (err) {
+    console.error("Failed to load events for the type-change check", err);
+  }
+  const withEvents = streamersWithEvents(projectEvents, activeProject.projectNumber);
+  let warning = null;
+  const affected = [];
+  for (const num of changed) {
+    const text = describeTypeChange(
+      { streamerTypeId: layoutChanges[num].prevType, ebFront: layoutChanges[num].prevEbFront },
+      { streamerTypeId: deployments[num].streamerTypeId, ebFront: deployments[num].ebFront },
+      withEvents.has(Number(num))
+    );
+    if (text) {
+      warning = text;
+      affected.push(Number(num));
+    }
+  }
+  if (affected.length === 0) return true;
+  affected.sort((a, b) => a - b);
+  return confirmStreamerTypes({
+    title: "⚠️ Change streamer layout",
+    message: warning,
+    detail: `Streamers with cleaning events in ${activeProject.projectNumber} that change: ${affected.join(", ")}`,
+    confirmLabel: "Save anyway",
+  });
+}
+
 // Pending state for clear-one streamer modal
 let clearOneDeploymentPending = null;
 
-export function clearStreamerDeployment(projectId, streamerNum) {
+export async function clearStreamerDeployment(projectId, streamerNum) {
   if (!isSuperUser()) {
     showAccessDeniedToast("clear streamer configuration");
     return;
   }
-  showClearOneDeploymentModal(projectId, streamerNum);
+  // Clearing deletes the whole row, so a stored type / front-eBird override goes back to the
+  // project layout; warn when that recalculates the history of a streamer with events.
+  const stored = {
+    streamerTypeId: parseTypeSelectValue(document.querySelector(`.streamer-type-select[data-streamer="${streamerNum}"]`)?.dataset.original),
+    ebFront: parseEbFrontSelectValue(document.querySelector(`.streamer-ebfront-select[data-streamer="${streamerNum}"]`)?.dataset.original),
+  };
+  let warning = null;
+  const activeProject = projects.find((p) => p.isActive);
+  if (activeProject && describeClearDeployment(stored, true)) {
+    let projectEvents = events;
+    try {
+      projectEvents = await API.fetchEvents({ project: activeProject.projectNumber });
+    } catch (err) {
+      console.error("Failed to load events for the clear check", err);
+    }
+    const hasEvents = streamersWithEvents(projectEvents, activeProject.projectNumber).has(Number(streamerNum));
+    warning = describeClearDeployment(stored, hasEvents);
+  }
+  showClearOneDeploymentModal(projectId, streamerNum, warning);
 }
 
 // --- Set All Date modal ---
@@ -741,10 +881,15 @@ export function confirmClearAllDeployments() {
 }
 
 // --- Clear one streamer modal ---
-export function showClearOneDeploymentModal(projectId, streamerNum) {
+export function showClearOneDeploymentModal(projectId, streamerNum, warning = null) {
   clearOneDeploymentPending = { projectId, streamerNum };
   const messageEl = safeGet("clear-one-deployment-message");
   if (messageEl) messageEl.textContent = `Clear configuration for Streamer ${streamerNum}?`;
+  const warningEl = safeGet("clear-one-deployment-type-warning");
+  if (warningEl) {
+    warningEl.textContent = warning ? `It also resets its type and front eBird to the project setting. ${warning}` : "";
+    warningEl.classList.toggle("hidden", !warning);
+  }
   const modal = safeGet("clear-one-deployment-modal");
   if (modal) modal.classList.add("show");
 }
@@ -763,7 +908,8 @@ export async function confirmClearOneDeployment() {
   try {
     await API.deleteStreamerDeployment(projectId, streamerNum);
     showSuccessToast("Cleared", `Streamer ${streamerNum} configuration cleared`);
-    await renderStreamerDeploymentGrid();
+    // The row may have held a type / front-eBird override, so reload config and the heatmap too.
+    await refreshAfterLayoutChange();
   } catch (err) {
     console.error(err);
     showErrorToast("Clear Failed", "Could not clear configuration");
