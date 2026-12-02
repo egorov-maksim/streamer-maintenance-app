@@ -45,6 +45,10 @@ function showBanner() {
   button.addEventListener("click", () => location.reload());
   banner.append(text, button);
   document.body.insertBefore(banner, document.body.firstChild);
+  // Sticky page headers sit below the banner (styles.css reads --version-banner-h)
+  const syncHeight = () => document.documentElement.style.setProperty("--version-banner-h", `${banner.offsetHeight}px`);
+  syncHeight();
+  window.addEventListener("resize", syncHeight);
 }
 
 async function fetchBuild() {
