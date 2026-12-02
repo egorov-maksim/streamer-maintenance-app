@@ -17,7 +17,7 @@ export function createVersionWatcher({ fetchBuild, onNewVersion }) {
       } catch (_err) {
         return;
       }
-      if (typeof id !== "string" || !id) return;
+      if (typeof id !== "string" || !id || id === "unknown") return;
       if (initial === null) {
         initial = id;
         return;
@@ -44,7 +44,7 @@ function showBanner() {
   button.textContent = "Reload";
   button.addEventListener("click", () => location.reload());
   banner.append(text, button);
-  document.body.appendChild(banner);
+  document.body.insertBefore(banner, document.body.firstChild);
 }
 
 async function fetchBuild() {
@@ -54,14 +54,42 @@ async function fetchBuild() {
   return data && data.build;
 }
 
-/** Starts polling /api/version; shows a non-blocking banner when the build changes. */
+let active = null;
+
+/** Wiring with injectable environment (exported for tests). */
+export function _startWith({ document: doc, setInterval: setIv, clearInterval: clearIv, fetchBuild: fetcher, showBanner: show, intervalMs }) {
+  let timer = null;
+  let onVisible = null;
+  const stop = () => {
+    if (timer !== null) clearIv(timer);
+    timer = null;
+    if (onVisible) doc.removeEventListener("visibilitychange", onVisible);
+    onVisible = null;
+  };
+  const watcher = createVersionWatcher({
+    fetchBuild: fetcher,
+    onNewVersion: (id) => {
+      stop(); // nothing more to learn once the banner is up
+      show(id);
+    },
+  });
+  const run = () => watcher.check().catch(() => {});
+  onVisible = () => {
+    if (doc.visibilityState === "visible") return run();
+  };
+  run();
+  timer = setIv(run, intervalMs);
+  doc.addEventListener("visibilitychange", onVisible);
+  return { watcher, stop };
+}
+
+/** Starts polling /api/version; shows a non-blocking banner when the build changes. Idempotent. */
 export function startVersionCheck({ intervalMs = 60000 } = {}) {
   if (typeof document === "undefined" || typeof window === "undefined") return null;
-  const watcher = createVersionWatcher({ fetchBuild, onNewVersion: showBanner });
-  watcher.check();
-  const timer = setInterval(() => watcher.check(), intervalMs);
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") watcher.check();
+  if (active) return active;
+  const handle = _startWith({
+    document, setInterval, clearInterval, fetchBuild, showBanner, intervalMs,
   });
-  return { watcher, stop: () => clearInterval(timer) };
+  active = { ...handle, stop: () => { handle.stop(); active = null; } };
+  return active;
 }

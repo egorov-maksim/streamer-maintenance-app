@@ -25,3 +25,16 @@ describe("static app files caching", () => {
     expect(res.status).toBe(304);
   });
 });
+
+describe("clean-URL page routes caching", () => {
+  test.each(["/config", "/stats", "/planning", "/overview", "/help", "/some/unknown/path"])(
+    "%s is served with no-cache",
+    async (url) => {
+      const res = await request(app).get(url);
+      expect(res.status).toBe(200);
+      expect(res.headers["cache-control"]).toContain("no-cache");
+      expect(res.headers["cache-control"]).not.toContain("max-age=0");
+      expect(res.headers.etag).toBeTruthy();
+    }
+  );
+});

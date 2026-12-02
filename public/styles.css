@@ -4550,22 +4550,22 @@ main > section[id] {
   .overview-chart { height: 200px; }
 }
 
-/* New-version banner (public/js/version-check.js) */
+/* New-version banner (public/js/version-check.js): in normal flow, first child of body */
 .version-banner {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  z-index: 10000;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 12px;
+  gap: 8px 12px;
   padding: 8px 16px;
   background: var(--primary);
   color: #fff;
-  box-shadow: var(--shadow);
   font-size: 0.9rem;
+}
+/* The login screen is a full-viewport fixed overlay; lift the banner above it there only (modals stay above the banner otherwise) */
+body:has(#login-page:not(.hidden)) .version-banner {
+  position: relative;
+  z-index: 10000;
 }
 .version-banner-btn {
   min-height: 32px;

@@ -87,36 +87,40 @@ app.get("/api/version", (_req, res) => {
   res.set("Cache-Control", "no-store");
   res.json({ build: getBuildId() });
 });
+// Every HTML/JS/CSS response goes out with this so intermediate caches revalidate.
+const NO_CACHE = "no-cache";
+const sendPage = (res, file) =>
+  res.sendFile(path.join(publicDir, file), { headers: { "Cache-Control": NO_CACHE } });
 // no-cache = caches may store but must revalidate (ETag/Last-Modified still give 304s)
 app.use(
   express.static(publicDir, {
-    setHeaders: (res) => res.setHeader("Cache-Control", "no-cache"),
+    setHeaders: (res) => res.setHeader("Cache-Control", NO_CACHE),
   })
 );
 
 // dedicated config page
 app.get("/config", (_req, res) => {
-  res.sendFile(path.join(__dirname, "..", "public", "config.html"));
+  sendPage(res, "config.html");
 });
 
 // dedicated stats page
 app.get("/stats", (_req, res) => {
-  res.sendFile(path.join(__dirname, "..", "public", "stats.html"));
+  sendPage(res, "stats.html");
 });
 
 // dedicated planning page
 app.get("/planning", (_req, res) => {
-  res.sendFile(path.join(__dirname, "..", "public", "planning.html"));
+  sendPage(res, "planning.html");
 });
 
 // dedicated overview page (supervisor landing; data is protected by the API)
 app.get("/overview", (_req, res) => {
-  res.sendFile(path.join(__dirname, "..", "public", "overview.html"));
+  sendPage(res, "overview.html");
 });
 
 // dedicated help page
 app.get("/help", (_req, res) => {
-  res.sendFile(path.join(__dirname, "..", "public", "help.html"));
+  sendPage(res, "help.html");
 });
 
 // Mount route modules
@@ -146,7 +150,7 @@ app.use("/", overviewRouter);
 
 // fallback
 app.get("*", (_req, res) => {
-  res.sendFile(path.join(__dirname, "..", "public", "index.html"));
+  sendPage(res, "index.html");
 });
 
 // Only start server when run directly (not when required for tests)
