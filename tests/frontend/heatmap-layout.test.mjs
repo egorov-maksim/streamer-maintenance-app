@@ -9,6 +9,10 @@ import {
   groupStretchFactor,
   stretchedSpanUnits,
   stretchReferenceCoreRows,
+  pdfStretchColumns,
+  pdfCellBox,
+  pdfStripLabelY,
+  pdfSeparatorY,
 } from "../../public/js/heatmap-layout.js";
 
 const require = createRequire(import.meta.url);
@@ -353,5 +357,116 @@ describe("buildStretchedTracks", () => {
     const sizes = parse(template.replace(/repeat\(2, var\(--hm-cell-w, 52px\)\)/, ""));
     const span = sizes.reduce((a, b) => a + b, 0) + 9 * 1;
     expect(span).toBeCloseTo(15 * 6 + 14 * 1, 6);
+  });
+});
+
+describe("PDF heatmap stretch", () => {
+  const GS1 = { sectionLength: 75, moduleFrequency: 4, moduleFirstAfter: 1, ebFront: false };
+  const GS2 = { sectionLength: 100, moduleFrequency: 3, moduleFirstAfter: 2, ebFront: false };
+
+  describe("pdfStretchColumns", () => {
+    it("uses sections-only core rows and sections x section length", () => {
+      expect(pdfStretchColumns([{ id: 4, sections: 134, geometry: GS1 }])).toEqual([
+        { id: 4, coreRows: 134, physicalLength: 134 * 75, geometryKey: "75|4|1|0" },
+      ]);
+    });
+
+    it("gives GS1 134 factor 1 and GS2 100 factor 1.34", () => {
+      const factors = computeStretchFactors(pdfStretchColumns([
+        { id: 1, sections: 100, geometry: GS2 },
+        { id: 4, sections: 134, geometry: GS1 },
+      ]));
+      expect(factors.get(4)).toBe(1);
+      expect(factors.get(1)).toBeCloseTo(1.34, 12);
+    });
+
+    it("keeps same-geometry streamers of another section count at 1", () => {
+      const factors = computeStretchFactors(pdfStretchColumns([
+        { id: 1, sections: 134, geometry: GS1 },
+        { id: 2, sections: 104, geometry: GS1 },
+      ]));
+      expect(factors.get(1)).toBe(1);
+      expect(factors.get(2)).toBe(1);
+    });
+
+    it("keeps a 60-section streamer at 1 next to GS1 and GS2", () => {
+      const factors = computeStretchFactors(pdfStretchColumns([
+        { id: 1, sections: 100, geometry: GS2 },
+        { id: 4, sections: 134, geometry: GS1 },
+        { id: 7, sections: 60, geometry: GS1 },
+      ]));
+      expect(factors.get(7)).toBe(1);
+      expect(factors.get(1)).toBeCloseTo(1.34, 12);
+    });
+
+    it("treats a missing section length as zero length", () => {
+      const [column] = pdfStretchColumns([{ id: 1, sections: 10, geometry: {} }]);
+      expect(column.physicalLength).toBe(0);
+    });
+  });
+
+  describe("pdfCellBox", () => {
+    const startY = 31.123;
+    const cellHeight = 154.6 / 139;
+
+    it("returns the old row formulas for factor 1", () => {
+      for (const s of [0, 1, 59, 60, 133, 138]) {
+        expect(pdfCellBox({ startY, cellHeight, sectionIndex: s, factor: 1, sections: 60 }))
+          .toEqual({ y: startY + s * cellHeight, height: cellHeight });
+      }
+      expect(pdfCellBox({ startY, cellHeight, sectionIndex: 3 })).toEqual({ y: startY + 3 * cellHeight, height: cellHeight });
+    });
+
+    it("stretches cells so GS2 (100 sections) ends where GS1 (134) ends", () => {
+      const factor = 134 / 100;
+      const first = pdfCellBox({ startY, cellHeight, sectionIndex: 0, factor, sections: 100 });
+      expect(first.y).toBe(startY);
+      expect(first.height).toBeCloseTo(cellHeight * factor, 12);
+      const last = pdfCellBox({ startY, cellHeight, sectionIndex: 99, factor, sections: 100 });
+      const gs1Last = pdfCellBox({ startY, cellHeight, sectionIndex: 133, factor: 1, sections: 134 });
+      expect(Math.abs(last.y + last.height - (gs1Last.y + gs1Last.height))).toBeLessThan(1e-9);
+      expect(last.y + last.height).toBe(startY + 134 * cellHeight);
+    });
+
+    it("tiles stretched cells without gaps", () => {
+      const factor = 134 / 100;
+      for (let s = 0; s < 99; s++) {
+        const a = pdfCellBox({ startY, cellHeight, sectionIndex: s, factor, sections: 100 });
+        const b = pdfCellBox({ startY, cellHeight, sectionIndex: s + 1, factor, sections: 100 });
+        expect(a.y + a.height).toBeCloseTo(b.y, 9);
+      }
+    });
+
+    it("draws nothing for a stretched column's rows beyond its sections", () => {
+      expect(pdfCellBox({ startY, cellHeight, sectionIndex: 100, factor: 1.34, sections: 100 })).toBeNull();
+      expect(pdfCellBox({ startY, cellHeight, sectionIndex: 133, factor: 1.34, sections: 100 })).toBeNull();
+    });
+  });
+
+  describe("pdfStripLabelY and pdfSeparatorY", () => {
+    const startY = 31.123;
+    const cellHeight = 154.6 / 139;
+
+    it("match the old formulas for factor 1", () => {
+      for (const a of [0, 3, 132, 133]) {
+        const rowY = startY + a * cellHeight;
+        expect(pdfStripLabelY({ startY, cellHeight, afterSection: a, factor: 1 })).toBe(rowY + cellHeight / 2 + 1);
+        expect(pdfStripLabelY({ startY, cellHeight, afterSection: a })).toBe(rowY + cellHeight / 2 + 1);
+        expect(pdfSeparatorY({ startY, cellHeight, afterSection: a, factor: 1 })).toBe(startY + (a + 1) * cellHeight);
+      }
+    });
+
+    it("sit at the centre and bottom of the stretched cell", () => {
+      const f = 1.34;
+      const box = pdfCellBox({ startY, cellHeight, sectionIndex: 40, factor: f, sections: 100 });
+      expect(pdfStripLabelY({ startY, cellHeight, afterSection: 40, factor: f })).toBeCloseTo(box.y + box.height / 2 + 1, 9);
+      expect(pdfSeparatorY({ startY, cellHeight, afterSection: 40, factor: f })).toBeCloseTo(box.y + box.height, 9);
+    });
+
+    it("puts the closing EB of GS2 (100 sections) level with that of GS1 (134 sections)", () => {
+      const gs2 = pdfStripLabelY({ startY, cellHeight, afterSection: 99, factor: 1.34 });
+      const gs1 = pdfStripLabelY({ startY, cellHeight, afterSection: 133, factor: 1 });
+      expect(Math.abs(gs2 - gs1)).toBeLessThan(cellHeight * 0.34 / 2 + 1e-9);
+    });
   });
 });

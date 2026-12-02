@@ -8,7 +8,18 @@ import { config, getActiveProject } from "./js/state.js";
 import { formatAS, formatSectionLabel, eventDistance, fmtKm, formatEB, getEBRangeForEvent, getEffectiveSectionsPerCable, getStreamerGeometry } from "./js/streamer-utils.js";
 import { getAuthHeaders } from "./js/api.js";
 import { openModal, closeModal } from "./js/modals.js";
-import { groupLayouts, buildPdfLayoutStrips, PDF_EB_STRIP_WIDTH } from "./js/heatmap-layout.js";
+import {
+  groupLayouts,
+  buildPdfLayoutStrips,
+  PDF_EB_STRIP_WIDTH,
+  computeStretchFactors,
+  stretchReferenceCoreRows,
+  groupStretchFactor,
+  pdfStretchColumns,
+  pdfCellBox,
+  pdfStripLabelY,
+  pdfSeparatorY,
+} from "./js/heatmap-layout.js";
 import { loadHeatmapLegendPrefs, scrapingAgeStyle, rmsToColor } from "./js/heatmap-legend.js";
 
 function parseRgbOrHex(cssColor) {
@@ -396,6 +407,10 @@ async function generatePDFReport({
 /**
  * EB label strips for the heatmap pages: one per distinct streamer layout (project default first).
  * Project without types gives a single strip, identical to the project-wide layout.
+ * Also returns each streamer column's stretch factor (factorById) and each strip's (strip.factor),
+ * so a stretched streamer's cells and its layout's EB labels end where the longest comparable
+ * streamer's do. The PDF has no EB cells: core rows are sections only (pdfStretchColumns).
+ * @returns {{strips: Array<Object>, factorById: Map<number, number>}}
  */
 function computePdfLayoutStrips(numCables, maxSectionsPerCable, totalSections) {
   const defaultGeometry = getStreamerGeometry(0, { ...config, streamerGeometry: null });
@@ -407,7 +422,24 @@ function computePdfLayoutStrips(numCables, maxSectionsPerCable, totalSections) {
   if (groups.length === 0) {
     groups.push({ label: 'CH', geometry: defaultGeometry, sectionCount: maxSectionsPerCable, streamerIds: [] });
   }
-  return buildPdfLayoutStrips(groups, totalSections);
+
+  const stretchColumns = pdfStretchColumns(entries.map(({ streamerId, geometry }) => ({
+    id: streamerId,
+    sections: getEffectiveSectionsPerCable(streamerId),
+    geometry,
+  })));
+  const factorById = computeStretchFactors(stretchColumns);
+  const refCoreRows = stretchReferenceCoreRows(stretchColumns);
+  const strips = buildPdfLayoutStrips(groups, totalSections).map((strip, index) => ({
+    ...strip,
+    factor: groupStretchFactor(groups[index], {
+      factorById,
+      sectionsOf: (streamerId) => getEffectiveSectionsPerCable(streamerId),
+      groupCoreRows: groups[index].sectionCount,
+      refCoreRows,
+    }),
+  }));
+  return { strips, factorById };
 }
 
 /**
@@ -424,7 +456,7 @@ function drawExtraEbStrips(doc, strips, baseX, startY, cellHeight) {
     for (let s = 0; s < strip.modulesBySection.length; s++) {
       const moduleNum = strip.modulesBySection[s];
       if (moduleNum) {
-        doc.text(formatEB(moduleNum), x, startY + s * cellHeight + cellHeight / 2 + 1, { align: 'left' });
+        doc.text(formatEB(moduleNum), x, pdfStripLabelY({ startY, cellHeight, afterSection: s, factor: strip.factor }), { align: 'left' });
       }
     }
     if (strip.frontModuleNum) {
@@ -453,7 +485,7 @@ async function addHeatmapPage(doc, lastCleaned, title) {
     ? Math.max(sectionsPerCable, ...Object.values(overrides))
     : sectionsPerCable;
   const totalSections = maxSectionsPerCable + tailSections;
-  const layoutStrips = computePdfLayoutStrips(numCables, maxSectionsPerCable, totalSections);
+  const { strips: layoutStrips, factorById } = computePdfLayoutStrips(numCables, maxSectionsPerCable, totalSections);
 
   // Calculate dimensions for horizontal layout (landscape)
   const pageWidth = doc.internal.pageSize.getWidth();
@@ -479,7 +511,7 @@ async function addHeatmapPage(doc, lastCleaned, title) {
 
   // Pre-compute EB module positions per section (based on max sections across all streamers)
   const legendPrefs = loadHeatmapLegendPrefs();
-  const { modulesBySection, separatorRows, frontModuleNum } = layoutStrips[0];
+  const { modulesBySection, separatorRows, frontModuleNum, factor: stripFactor } = layoutStrips[0];
 
   // Inactive cell fill — light grey, used for sections beyond a streamer's effective length
   const inactiveFill = { r: 240, g: 240, b: 240 };
@@ -516,6 +548,15 @@ async function addHeatmapPage(doc, lastCleaned, title) {
       const streamerId = numCables - c;
       const effectiveSectionsForStreamer = getEffectiveSectionsPerCable(streamerId);
       const isInactive = !isTailRow && s >= effectiveSectionsForStreamer;
+      // Stretched columns (factorById > 1) draw taller core cells and no inactive rows; tails never stretch.
+      const box = pdfCellBox({
+        startY,
+        cellHeight,
+        sectionIndex: s,
+        factor: isTailRow ? 1 : (factorById.get(streamerId) ?? 1),
+        sections: effectiveSectionsForStreamer,
+      });
+      if (!box) continue;
 
       let fillRgb, borderRgb;
       if (isInactive) {
@@ -540,11 +581,11 @@ async function addHeatmapPage(doc, lastCleaned, title) {
       }
 
       doc.setFillColor(fillRgb.r, fillRgb.g, fillRgb.b);
-      doc.rect(startX + c * cellWidth, rowY, cellWidth, cellHeight, 'F');
+      doc.rect(startX + c * cellWidth, box.y, cellWidth, box.height, 'F');
 
       doc.setDrawColor(borderRgb.r, borderRgb.g, borderRgb.b);
       doc.setLineWidth(0.05);
-      doc.rect(startX + c * cellWidth, rowY, cellWidth, cellHeight, 'S');
+      doc.rect(startX + c * cellWidth, box.y, cellWidth, box.height, 'S');
     }
 
     // EB module labels on right side:
@@ -554,7 +595,7 @@ async function addHeatmapPage(doc, lastCleaned, title) {
       const ebLabel = formatEB(moduleNum);
       doc.setFontSize(6);
       doc.setTextColor(0, 0, 0);
-      doc.text(ebLabel, startX + heatmapWidth + 3, rowY + cellHeight / 2 + 1, { align: 'left' });
+      doc.text(ebLabel, startX + heatmapWidth + 3, pdfStripLabelY({ startY, cellHeight, afterSection: s, factor: stripFactor }), { align: 'left' });
     }
   }
 
@@ -572,7 +613,7 @@ async function addHeatmapPage(doc, lastCleaned, title) {
   doc.setDrawColor(0, 0, 0);
   doc.setLineWidth(0.4);
   for (const boundaryS of separatorRows) {
-    const lineY = startY + (boundaryS + 1) * cellHeight;
+    const lineY = pdfSeparatorY({ startY, cellHeight, afterSection: boundaryS, factor: stripFactor });
     doc.line(startX, lineY, ebSepEndX, lineY);
   }
 
@@ -661,7 +702,7 @@ async function addNoiseHeatmapPage(doc, noiseData, title) {
     ? Math.max(sectionsPerCable, ...Object.values(overrides))
     : sectionsPerCable;
   const totalSections = maxSectionsPerCable + tailSections;
-  const layoutStrips = computePdfLayoutStrips(numCables, maxSectionsPerCable, totalSections);
+  const { strips: layoutStrips, factorById } = computePdfLayoutStrips(numCables, maxSectionsPerCable, totalSections);
 
   // Calculate dimensions for horizontal layout (landscape)
   const pageWidth = doc.internal.pageSize.getWidth();
@@ -686,7 +727,7 @@ async function addNoiseHeatmapPage(doc, noiseData, title) {
   const startY = topMargin + 8; // Space for cable labels
 
   // Pre-compute EB module positions per section (based on max sections across all streamers)
-  const { modulesBySection, separatorRows, frontModuleNum } = layoutStrips[0];
+  const { modulesBySection, separatorRows, frontModuleNum, factor: stripFactor } = layoutStrips[0];
 
   // Inactive cell fill — light grey, used for sections beyond a streamer's effective length
   const inactiveFill = { r: 240, g: 240, b: 240 };
@@ -721,6 +762,15 @@ async function addNoiseHeatmapPage(doc, noiseData, title) {
       const streamerId = numCables - c;
       const effectiveSectionsForStreamer = getEffectiveSectionsPerCable(streamerId);
       const isInactive = !isTailRow && s >= effectiveSectionsForStreamer;
+      // Stretched columns (factorById > 1) draw taller core cells and no inactive rows; tails never stretch.
+      const box = pdfCellBox({
+        startY,
+        cellHeight,
+        sectionIndex: s,
+        factor: isTailRow ? 1 : (factorById.get(streamerId) ?? 1),
+        sections: effectiveSectionsForStreamer,
+      });
+      if (!box) continue;
 
       let fillRgb, borderRgb;
       if (isInactive) {
@@ -738,11 +788,11 @@ async function addNoiseHeatmapPage(doc, noiseData, title) {
       }
 
       doc.setFillColor(fillRgb.r, fillRgb.g, fillRgb.b);
-      doc.rect(startX + c * cellWidth, rowY, cellWidth, cellHeight, "F");
+      doc.rect(startX + c * cellWidth, box.y, cellWidth, box.height, "F");
 
       doc.setDrawColor(borderRgb.r, borderRgb.g, borderRgb.b);
       doc.setLineWidth(0.05);
-      doc.rect(startX + c * cellWidth, rowY, cellWidth, cellHeight, "S");
+      doc.rect(startX + c * cellWidth, box.y, cellWidth, box.height, "S");
     }
 
     // EB module labels on right side:
@@ -752,7 +802,7 @@ async function addNoiseHeatmapPage(doc, noiseData, title) {
       const ebLabel = formatEB(moduleNum);
       doc.setFontSize(6);
       doc.setTextColor(0, 0, 0);
-      doc.text(ebLabel, startX + heatmapWidth + 3, rowY + cellHeight / 2 + 1, { align: "left" });
+      doc.text(ebLabel, startX + heatmapWidth + 3, pdfStripLabelY({ startY, cellHeight, afterSection: s, factor: stripFactor }), { align: "left" });
     }
   }
 
@@ -770,7 +820,7 @@ async function addNoiseHeatmapPage(doc, noiseData, title) {
   doc.setDrawColor(0, 0, 0);
   doc.setLineWidth(0.4);
   for (const boundaryS of separatorRows) {
-    const lineY = startY + (boundaryS + 1) * cellHeight;
+    const lineY = pdfSeparatorY({ startY, cellHeight, afterSection: boundaryS, factor: stripFactor });
     doc.line(startX, lineY, ebSepEndX, lineY);
   }
 
