@@ -15,6 +15,7 @@ import { renderStreamerTypes } from "./js/streamer-types.js";
 import { projects } from "./js/state.js";
 import { initModals } from "./js/modals.js";
 import { initUserManagement, loadUsers } from "./js/users.js";
+import { startVersionCheck } from "./js/version-check.js";
 
 function renderVesselProjectOverview() {
   const tableBody = safeGet("vessel-project-overview-body");
@@ -336,4 +337,5 @@ async function init() {
 }
 
 init();
+startVersionCheck();
 

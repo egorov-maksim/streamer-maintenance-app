@@ -12,6 +12,7 @@ import {
   setupPasswordToggle,
   setOnShowAppCallback,
 } from "./js/auth.js";
+import { startVersionCheck } from "./js/version-check.js";
 
 const STORAGE_KEY = "overview.selection";
 const ALLOWED_DAYS = [7, 30, 90];
@@ -557,3 +558,4 @@ async function init() {
 }
 
 init();
+startVersionCheck();

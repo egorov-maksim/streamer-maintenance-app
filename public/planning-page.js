@@ -73,6 +73,7 @@ import {
   renderAgeTicks,
   renderNoiseTicks,
 } from "./js/heatmap-legend.js";
+import { startVersionCheck } from "./js/version-check.js";
 
 /* ------------ Noise utilities ------------ */
 
@@ -2147,3 +2148,4 @@ async function init() {
 }
 
 init();
+startVersionCheck();

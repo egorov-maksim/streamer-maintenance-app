@@ -226,6 +226,10 @@ pm2 save
 pm2 startup
 ```
 
+### Reverse proxy or CDN
+
+If you run a reverse proxy or CDN in front of the app, do not cache the app's files (HTML/JS/CSS). The app sends `Cache-Control: no-cache` so intermediate caches revalidate with the server first; a proxy that overrides this can keep users on an old version until a hard refresh.
+
 ### Run in Background (Linux/macOS)
 
 ```bash

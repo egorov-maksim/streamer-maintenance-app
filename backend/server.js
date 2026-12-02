@@ -25,6 +25,7 @@ const { createUsersRouter } = require("./routes/users");
 const { createEbCleaningsRouter } = require("./routes/ebCleanings");
 const { createOverviewRouter } = require("./routes/overview");
 const { ensureUsersSeeded } = require("./userStore");
+const { createBuildIdProvider } = require("./utils/buildId");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -79,7 +80,19 @@ app.use(
 // Bulk CSV import sends JSON much larger than the raw file (default limit is 100kb).
 app.use(express.json({ limit: process.env.JSON_BODY_LIMIT || "10mb" }));
 // serve frontend
-app.use(express.static(path.join(__dirname, "..", "public")));
+// Public build id so open pages can notice a new release (no auth, no other data).
+const publicDir = path.join(__dirname, "..", "public");
+const getBuildId = createBuildIdProvider(publicDir, require("../package.json").version);
+app.get("/api/version", (_req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json({ build: getBuildId() });
+});
+// no-cache = caches may store but must revalidate (ETag/Last-Modified still give 304s)
+app.use(
+  express.static(publicDir, {
+    setHeaders: (res) => res.setHeader("Cache-Control", "no-cache"),
+  })
+);
 
 // dedicated config page
 app.get("/config", (_req, res) => {
