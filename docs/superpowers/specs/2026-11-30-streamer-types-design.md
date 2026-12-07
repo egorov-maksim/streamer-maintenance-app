@@ -205,8 +205,8 @@ each streamer's `streamerTypeId`, so the frontend needs no extra call.
 
 User feedback 2026-12-01: streamers of different types are about the same total length, so
 a GS2 column (100 x 100 m) should end with its last eBird in line with the last eBird of a
-GS1 column (134 x 75 m). Applies to the main and planning heatmaps, both orientations (not
-the PDF). Helpers in `public/js/heatmap-layout.js`: `computeStretchFactors`,
+GS1 column (134 x 75 m). Applies to the main and planning heatmaps, both orientations, and
+the PDF heatmap pages (see PDF below). Helpers in `public/js/heatmap-layout.js`: `computeStretchFactors`,
 `stretchReferenceCoreRows`, `groupStretchFactor`, `stretchedSpanUnits`, `buildStretchedTracks`.
 
 1. A streamer's **core** is its section cells plus its EB cells (front EB included), i.e.
@@ -226,6 +226,20 @@ the PDF). Helpers in `public/js/heatmap-layout.js`: `computeStretchFactors`,
    so it ends exactly at the reference end. Headers and row labels are unchanged.
 6. Horizontal: core cells are `cellWidth x factor` wide; the cell width is computed so the
    widest row (`stretchedSpanUnits`: stretched core + tails, in cell units) fits the container.
+
+**PDF** (age and noise heatmap pages, `public/pdf-generator.js`). The PDF grid has no EB cells,
+so core rows are the streamer's effective **sections only** (`pdfStretchColumns`), physical
+length sections x section length; GS2 100 next to GS1 134 gets 134 / 100 = 1.34. The grid stays
+one row per section index: a stretched column draws section s at `startY + s x cellHeight x f`,
+`cellHeight x f` high, its last cell ending exactly at `startY + refSections x cellHeight`
+(`pdfCellBox`), and draws no grey inactive cells; unstretched columns are drawn as before,
+inactive cells included. Each EB strip uses its layout group's factor (`groupStretchFactor`,
+sections-only core rows): labels sit at the centre of that layout's stretched cell
+(`pdfStripLabelY`) and strip 0's bold separators under it (`pdfSeparatorY`); the front-EB label
+stays above the first row. The left section labels keep the unstretched reference rows. Tails
+are never stretched. Without stretched streamers the drawing calls are identical to before.
+Separators are drawn per column (`pdfColumnSeparatorYs`): each streamer column gets lines at
+its own layout's even EBs and its own factor; strip 0's lines continue only across its label strip.
 
 ### Compatibility and migration
 

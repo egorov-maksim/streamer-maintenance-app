@@ -103,6 +103,7 @@ import {
   toggleDisabledMethod,
   filterEventsByMethod,
 } from "./js/heatmap-method-filter.js";
+import { startVersionCheck } from "./js/version-check.js";
 
 const sectionCount = StreamerUtils.sectionCount;
 const eventDistance = StreamerUtils.eventDistance;
@@ -2929,3 +2930,4 @@ async function init() {
 }
 
 init();
+startVersionCheck();

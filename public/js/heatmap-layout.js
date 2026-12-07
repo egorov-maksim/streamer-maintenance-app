@@ -286,6 +286,98 @@ export function stretchedSpanUnits(rows, tailRows) {
   return Math.round(widest * 1e6) / 1e6;
 }
 
+/**
+ * Stretch columns (computeStretchFactors input) for the PDF heatmap pages. The PDF grid has no EB
+ * cells, so a streamer's core rows are its sections only; physical length is sections x section length.
+ *
+ * @param {Array<{id: *, sections: number, geometry: Object}>} entries
+ * @returns {Array<{id: *, coreRows: number, physicalLength: number, geometryKey: string}>}
+ */
+export function pdfStretchColumns(entries) {
+  return entries.map(({ id, sections, geometry }) => ({
+    id,
+    coreRows: sections,
+    physicalLength: sections * (Number(geometry.sectionLength) || 0),
+    geometryKey: stretchGeometryKey(geometry),
+  }));
+}
+
+/**
+ * Vertical box (mm) of a PDF heatmap cell. Factor 1 (and every tail row, whose factor the caller
+ * passes as 1) gives the unstretched row `startY + sectionIndex * cellHeight`. A stretched column
+ * draws section s at `startY + s * cellHeight * factor`, `cellHeight * factor` high; its last cell
+ * ends exactly at `startY + round(sections * factor) * cellHeight` (the reference end) and rows
+ * beyond its sections are not drawn (null), since the stretched cells already fill the span.
+ *
+ * @param {Object} opts
+ * @param {number} opts.startY - top of the grid
+ * @param {number} opts.cellHeight - unstretched row height
+ * @param {number} opts.sectionIndex - 0-based grid row
+ * @param {number} [opts.factor=1] - column stretch factor
+ * @param {number} [opts.sections] - the column's effective section count
+ * @returns {{y: number, height: number}|null}
+ */
+export function pdfCellBox({ startY, cellHeight, sectionIndex, factor = 1, sections }) {
+  if (!(factor > 1)) return { y: startY + sectionIndex * cellHeight, height: cellHeight };
+  if (sectionIndex >= sections) return null;
+  const pitch = cellHeight * factor;
+  const y = startY + sectionIndex * pitch;
+  // Rounding guard: 100 x 1.34 is 134.00000000000003 in floats; the last cell ends on the reference row.
+  const end = sectionIndex === sections - 1
+    ? startY + (Math.round(sections * factor * 1e6) / 1e6) * cellHeight
+    : y + pitch;
+  return { y, height: end - y };
+}
+
+/**
+ * Baseline y (mm) of an EB label in a PDF EB strip: vertical centre of the strip layout's (stretched)
+ * cell for the section the EB follows, plus 1 mm. Factor 1 is the unstretched row formula.
+ *
+ * @param {{startY: number, cellHeight: number, afterSection: number, factor?: number}} opts
+ * @returns {number}
+ */
+export function pdfStripLabelY({ startY, cellHeight, afterSection, factor = 1 }) {
+  if (factor === 1) return startY + afterSection * cellHeight + cellHeight / 2 + 1;
+  return startY + afterSection * cellHeight * factor + (cellHeight * factor) / 2 + 1;
+}
+
+/**
+ * y (mm) of the bold EB separator line under the (stretched) cell of section `afterSection`.
+ *
+ * @param {{startY: number, cellHeight: number, afterSection: number, factor?: number}} opts
+ * @returns {number}
+ */
+export function pdfSeparatorY({ startY, cellHeight, afterSection, factor = 1 }) {
+  if (factor === 1) return startY + (afterSection + 1) * cellHeight;
+  return startY + (afterSection + 1) * cellHeight * factor;
+}
+
+/**
+ * y (mm) of the bold EB separator lines of one PDF heatmap column, from that streamer's own layout
+ * (EB spacing, first EB, front EB) and stretch factor, so the lines sit on the column's own section
+ * boundaries. Same rule as the EB strips: under every even, non-closing EB.
+ * Unstretched columns use the page's row count (`sections` = max sections) like the single
+ * page-wide line did before; a stretched column passes its own section count.
+ *
+ * @param {Object} opts
+ * @param {number} opts.startY - top of the grid
+ * @param {number} opts.cellHeight - unstretched row height
+ * @param {Object} opts.geometry - streamer geometry (getStreamerGeometry)
+ * @param {number} opts.sections - sections the layout is computed over
+ * @param {number} [opts.factor=1] - column stretch factor
+ * @returns {number[]}
+ */
+export function pdfColumnSeparatorYs({ startY, cellHeight, geometry, sections, factor = 1 }) {
+  const { separatorRows } = buildPdfModulePositions({
+    moduleFreq: geometry?.moduleFrequency || 4,
+    maxSections: sections,
+    totalSections: sections,
+    ebFront: Boolean(geometry?.ebFront),
+    firstAfter: (geometry?.moduleFirstAfter ?? 1) - 1,
+  });
+  return separatorRows.map((afterSection) => pdfSeparatorY({ startY, cellHeight, afterSection, factor }));
+}
+
 /** Width in mm of one EB label strip on the PDF heatmap pages. */
 export const PDF_EB_STRIP_WIDTH = 18;
 

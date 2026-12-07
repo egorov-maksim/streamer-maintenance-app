@@ -10,6 +10,7 @@ import {
   updateUIForRole,
   setupPasswordToggle,
 } from "./js/auth.js";
+import { startVersionCheck } from "./js/version-check.js";
 
 function initHelpPage() {
   updateUIForRole();
@@ -41,3 +42,4 @@ async function init() {
 }
 
 init();
+startVersionCheck();

@@ -1838,7 +1838,7 @@
   background: linear-gradient(135deg, #1e3a5f 0%, #0f172a 100%);
   border-bottom: 1px solid rgba(255, 255, 255, 0.1);
   position: sticky;
-  top: 0;
+  top: var(--version-banner-h, 0px);
   z-index: 500;
 }
 
@@ -4295,7 +4295,7 @@ label.checkbox-field input {
 
 /* Sections reached from the side navigation stop below the sticky top bar, not under it */
 main > section[id] {
-  scroll-margin-top: calc(var(--top-bar-h) + 12px);
+  scroll-margin-top: calc(var(--top-bar-h) + var(--version-banner-h, 0px) + 12px);
 }
 
 /* =========================
@@ -4310,7 +4310,7 @@ main > section[id] {
 
   .hm-grid-vertical .hm-col-label {
     position: sticky;
-    top: var(--top-bar-h);
+    top: calc(var(--top-bar-h) + var(--version-banner-h, 0px));
     z-index: 60;
     /* Card-coloured ring hides the cells sliding underneath the gaps between headers */
     box-shadow: 0 0 0 4px var(--card-bg);
@@ -4548,4 +4548,41 @@ main > section[id] {
   .overview-controls label { flex: 1 1 140px; }
   .overview-controls select { width: 100%; }
   .overview-chart { height: 200px; }
+}
+
+/* New-version banner (public/js/version-check.js): first child of body, sticky so it stays visible when the
+   page is scrolled. It sits above the sticky top bar (z 500) but below modals (z 1000); JS publishes its height
+   as --version-banner-h so the sticky top bar and heatmap headers stack below it instead of being covered. */
+.version-banner {
+  position: sticky;
+  top: 0;
+  z-index: 600;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 12px;
+  padding: 8px 16px;
+  background: var(--primary);
+  color: #fff;
+  font-size: 0.9rem;
+}
+/* The login screen is a full-viewport fixed overlay; lift the banner above it there only (modals stay above the banner otherwise) */
+body:has(#login-page:not(.hidden)) .version-banner {
+  position: relative;
+  z-index: 10000;
+}
+.version-banner-btn {
+  min-height: 32px;
+  padding: 4px 14px;
+  border: 1px solid #fff;
+  border-radius: 6px;
+  background: #fff;
+  color: var(--primary);
+  font-weight: 600;
+  cursor: pointer;
+}
+.version-banner-btn:focus-visible {
+  outline: 3px solid var(--primary-100);
+  outline-offset: 2px;
 }

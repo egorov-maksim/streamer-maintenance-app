@@ -22,6 +22,7 @@ import { refreshStatsFiltered, resetFilter, initCleaningEventsKpiModal } from ".
 import { renderNoiseRmsHistoryChart } from "./js/noise-rms-history-chart.js";
 import { initModals } from "./js/modals.js";
 import { initPDFGeneration } from "./pdf-generator.js";
+import { startVersionCheck } from "./js/version-check.js";
 
 async function loadEvents() {
   const eventsData = await API.fetchEvents();
@@ -519,3 +520,4 @@ async function init() {
 }
 
 init();
+startVersionCheck();
