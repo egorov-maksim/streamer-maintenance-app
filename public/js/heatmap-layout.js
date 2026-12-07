@@ -352,6 +352,32 @@ export function pdfSeparatorY({ startY, cellHeight, afterSection, factor = 1 }) 
   return startY + (afterSection + 1) * cellHeight * factor;
 }
 
+/**
+ * y (mm) of the bold EB separator lines of one PDF heatmap column, from that streamer's own layout
+ * (EB spacing, first EB, front EB) and stretch factor, so the lines sit on the column's own section
+ * boundaries. Same rule as the EB strips: under every even, non-closing EB.
+ * Unstretched columns use the page's row count (`sections` = max sections) like the single
+ * page-wide line did before; a stretched column passes its own section count.
+ *
+ * @param {Object} opts
+ * @param {number} opts.startY - top of the grid
+ * @param {number} opts.cellHeight - unstretched row height
+ * @param {Object} opts.geometry - streamer geometry (getStreamerGeometry)
+ * @param {number} opts.sections - sections the layout is computed over
+ * @param {number} [opts.factor=1] - column stretch factor
+ * @returns {number[]}
+ */
+export function pdfColumnSeparatorYs({ startY, cellHeight, geometry, sections, factor = 1 }) {
+  const { separatorRows } = buildPdfModulePositions({
+    moduleFreq: geometry?.moduleFrequency || 4,
+    maxSections: sections,
+    totalSections: sections,
+    ebFront: Boolean(geometry?.ebFront),
+    firstAfter: (geometry?.moduleFirstAfter ?? 1) - 1,
+  });
+  return separatorRows.map((afterSection) => pdfSeparatorY({ startY, cellHeight, afterSection, factor }));
+}
+
 /** Width in mm of one EB label strip on the PDF heatmap pages. */
 export const PDF_EB_STRIP_WIDTH = 18;
 
