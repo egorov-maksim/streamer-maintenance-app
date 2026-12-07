@@ -11,8 +11,10 @@ import {
   stretchReferenceCoreRows,
   pdfStretchColumns,
   pdfCellBox,
+  buildPdfModulePositions,
   pdfStripLabelY,
   pdfSeparatorY,
+  pdfColumnSeparatorYs,
 } from "../../public/js/heatmap-layout.js";
 
 const require = createRequire(import.meta.url);
@@ -467,6 +469,33 @@ describe("PDF heatmap stretch", () => {
       const gs2 = pdfStripLabelY({ startY, cellHeight, afterSection: 99, factor: 1.34 });
       const gs1 = pdfStripLabelY({ startY, cellHeight, afterSection: 133, factor: 1 });
       expect(Math.abs(gs2 - gs1)).toBeLessThan(cellHeight * 0.34 / 2 + 1e-9);
+    });
+  });
+
+  describe("pdfColumnSeparatorYs", () => {
+    const startY = 30;
+    const cellHeight = 2;
+    const gs1 = { moduleFrequency: 4, moduleFirstAfter: 1, ebFront: false };
+    const gs2 = { moduleFrequency: 4, moduleFirstAfter: 1, ebFront: false };
+
+    it("matches the page-wide separators of buildPdfModulePositions for an unstretched column", () => {
+      const { separatorRows } = buildPdfModulePositions({ moduleFreq: 4, maxSections: 134, totalSections: 139 });
+      const ys = pdfColumnSeparatorYs({ startY, cellHeight, geometry: gs1, sections: 134 });
+      expect(ys).toEqual(separatorRows.map((a) => pdfSeparatorY({ startY, cellHeight, afterSection: a })));
+    });
+
+    it("puts a stretched GS2 column's lines on its own stretched cell boundaries", () => {
+      const ys = pdfColumnSeparatorYs({ startY, cellHeight, geometry: gs2, sections: 100, factor: 1.34 });
+      // EB02 follows AS05 (index 4): bottom of the fifth stretched cell.
+      const box = pdfCellBox({ startY, cellHeight, sectionIndex: 4, factor: 1.34, sections: 100 });
+      expect(ys[0]).toBeCloseTo(box.y + box.height, 9);
+      for (const y of ys) expect(y).toBeLessThanOrEqual(startY + 134 * cellHeight + 1e-9);
+    });
+
+    it("follows the column's own EB spacing and front eBird", () => {
+      const ys = pdfColumnSeparatorYs({ startY, cellHeight, geometry: { moduleFrequency: 3, moduleFirstAfter: 1, ebFront: true }, sections: 20 });
+      const { separatorRows } = buildPdfModulePositions({ moduleFreq: 3, maxSections: 20, totalSections: 20, ebFront: true });
+      expect(ys).toEqual(separatorRows.map((a) => pdfSeparatorY({ startY, cellHeight, afterSection: a })));
     });
   });
 });

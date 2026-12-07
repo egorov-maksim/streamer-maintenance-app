@@ -238,6 +238,8 @@ sections-only core rows): labels sit at the centre of that layout's stretched ce
 (`pdfStripLabelY`) and strip 0's bold separators under it (`pdfSeparatorY`); the front-EB label
 stays above the first row. The left section labels keep the unstretched reference rows. Tails
 are never stretched. Without stretched streamers the drawing calls are identical to before.
+Separators are drawn per column (`pdfColumnSeparatorYs`): each streamer column gets lines at
+its own layout's even EBs and its own factor; strip 0's lines continue only across its label strip.
 
 ### Compatibility and migration
 

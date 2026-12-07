@@ -19,6 +19,7 @@ import {
   pdfCellBox,
   pdfStripLabelY,
   pdfSeparatorY,
+  pdfColumnSeparatorYs,
 } from "./js/heatmap-layout.js";
 import { loadHeatmapLegendPrefs, scrapingAgeStyle, rmsToColor } from "./js/heatmap-legend.js";
 
@@ -466,6 +467,36 @@ function drawExtraEbStrips(doc, strips, baseX, startY, cellHeight) {
 }
 
 /**
+ * Bold horizontal lines under even EBs (EB02, EB04, …; odd EBs have no separator).
+ * Each streamer column gets its own lines from its own layout and stretch factor, so a GS2 column
+ * (stretched, other EB spacing) is cut at its own EB boundaries, not at the default layout's. The
+ * first EB strip's lines continue from the grid's right edge across its labels.
+ */
+function drawEbSeparators(doc, { numCables, maxSectionsPerCable, factorById, separatorRows, stripFactor, startX, startY, cellWidth, cellHeight, heatmapWidth }) {
+  doc.setDrawColor(0, 0, 0);
+  doc.setLineWidth(0.4);
+  for (let c = 0; c < numCables; c++) {
+    const streamerId = numCables - c;
+    const factor = factorById.get(streamerId) ?? 1;
+    const ys = pdfColumnSeparatorYs({
+      startY,
+      cellHeight,
+      geometry: getStreamerGeometry(streamerId),
+      sections: factor > 1 ? getEffectiveSectionsPerCable(streamerId) : maxSectionsPerCable,
+      factor,
+    });
+    const x = startX + c * cellWidth;
+    for (const lineY of ys) doc.line(x, lineY, x + cellWidth, lineY);
+  }
+  const ebSepStartX = startX + heatmapWidth;
+  const ebSepEndX = startX + heatmapWidth + 18;
+  for (const boundaryS of separatorRows) {
+    const lineY = pdfSeparatorY({ startY, cellHeight, afterSection: boundaryS, factor: stripFactor });
+    doc.line(ebSepStartX, lineY, ebSepEndX, lineY);
+  }
+}
+
+/**
  * Helper: Add heatmap page with HORIZONTAL orientation
  * Cables as columns (RIGHT TO LEFT: S12, S11... S2, S1)
  * Sections as rows (AS01-AS107 down left)
@@ -608,14 +639,7 @@ async function addHeatmapPage(doc, lastCleaned, title) {
 
   drawExtraEbStrips(doc, layoutStrips, startX + heatmapWidth + 3, startY, cellHeight);
 
-  // Bold horizontal lines below even EB starts only (EB02, EB04, …); odd EBs have no separator.
-  const ebSepEndX = startX + heatmapWidth + 18;
-  doc.setDrawColor(0, 0, 0);
-  doc.setLineWidth(0.4);
-  for (const boundaryS of separatorRows) {
-    const lineY = pdfSeparatorY({ startY, cellHeight, afterSection: boundaryS, factor: stripFactor });
-    doc.line(startX, lineY, ebSepEndX, lineY);
-  }
+  drawEbSeparators(doc, { numCables, maxSectionsPerCable, factorById, separatorRows, stripFactor, startX, startY, cellWidth, cellHeight, heatmapWidth });
 
   // Legend at bottom
   yPos = startY + heatmapHeight + 6;
@@ -815,14 +839,7 @@ async function addNoiseHeatmapPage(doc, noiseData, title) {
 
   drawExtraEbStrips(doc, layoutStrips, startX + heatmapWidth + 3, startY, cellHeight);
 
-  // Bold horizontal lines at even EB boundaries (match age heatmap separators).
-  const ebSepEndX = startX + heatmapWidth + 18;
-  doc.setDrawColor(0, 0, 0);
-  doc.setLineWidth(0.4);
-  for (const boundaryS of separatorRows) {
-    const lineY = pdfSeparatorY({ startY, cellHeight, afterSection: boundaryS, factor: stripFactor });
-    doc.line(startX, lineY, ebSepEndX, lineY);
-  }
+  drawEbSeparators(doc, { numCables, maxSectionsPerCable, factorById, separatorRows, stripFactor, startX, startY, cellWidth, cellHeight, heatmapWidth });
 
   // Legend at bottom
   yPos = startY + heatmapHeight + 6;
