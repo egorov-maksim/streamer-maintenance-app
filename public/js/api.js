@@ -233,6 +233,40 @@ export async function deleteStreamerType(projectId, typeId) {
   });
 }
 
+export async function fetchScueUnits(projectId) {
+  return apiCall(`api/projects/${projectId}/scue-units`);
+}
+
+export async function createScueUnit(projectId, body) {
+  return apiCall(`api/projects/${projectId}/scue-units`, {
+    method: "POST",
+    body: JSON.stringify(body),
+    action: "add SCUE serial",
+  });
+}
+
+export async function setDefaultScueUnit(projectId, unitId) {
+  return apiCall(`api/projects/${projectId}/scue-units/${unitId}/default`, {
+    method: "PUT",
+    action: "set default SCUE serial",
+  });
+}
+
+export async function deleteScueUnit(projectId, unitId) {
+  return apiCall(`api/projects/${projectId}/scue-units/${unitId}`, {
+    method: "DELETE",
+    action: "remove SCUE serial",
+  });
+}
+
+/** SCUE runs of a project grouped by SCUE serial; start/end (ISO) limit runs by start time. */
+export async function fetchScuePerformance({ project, start, end } = {}) {
+  const params = new URLSearchParams({ project });
+  if (start) params.set("start", start);
+  if (end) params.set("end", end);
+  return apiCall(`api/stats/scue-performance?${params}`);
+}
+
 export async function cleanupStreamers(body) {
   return apiCall("api/cleanup-streamers", {
     method: "POST",

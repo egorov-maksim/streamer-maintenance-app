@@ -103,6 +103,10 @@
       <div class="nav-icon">🔊</div>
       <div class="nav-label">Noise</div>
     </div>
+    <div class="nav-item" data-target="scue-performance-section" tabindex="0" role="button" aria-label="Navigate to SCUE Performance section">
+      <div class="nav-icon">⚙️</div>
+      <div class="nav-label">SCUE</div>
+    </div>
   </nav>
 
     <div class="main-wrapper">
@@ -273,6 +277,60 @@
               Tail sections are excluded. When SOL/EOL water speed was recorded on upload, a dashed line (right axis) shows the average speed per upload to help correlate noise with vessel speed.
             </p>
             <div id="noise-rms-history-chart" class="stats-daily-chart" role="img"></div>
+          </div>
+        </section>
+
+        <!-- SCUE Performance -->
+        <section id="scue-performance-section" class="card scue-performance-card">
+          <h2 class="card-title">⚙️ SCUE Performance</h2>
+          <p class="noise-efficiency-desc">
+            Speed of each SCUE run = distance cleaned ÷ (finish time − start time), in metres per minute.
+            Runs without a finish time are counted but left out of speed and running time.
+            The Start/End dates above limit the runs (press <strong>Apply Filter</strong>).
+          </p>
+
+          <div id="scue-no-project" class="alert alert-warning noise-efficiency-notice">
+            <div class="alert-icon">⚠️</div>
+            <div>Select a single project above to see SCUE performance.</div>
+          </div>
+          <p id="scue-empty" class="text-muted hidden"></p>
+
+          <div id="scue-content" class="hidden">
+            <div class="grid grid-2">
+              <label>SCUE unit
+                <select id="scue-unit-select"></select>
+              </label>
+            </div>
+            <p id="scue-finding" class="scue-finding" aria-live="polite"></p>
+            <div class="kpis" id="scue-kpis"></div>
+
+            <div class="stats-daily-chart-section">
+              <h3 class="section-subtitle">Speed per run (m/min)</h3>
+              <p class="stats-daily-chart-hint">Oldest → newest, up to the last 30 timed runs. Darker bars are the last 5 runs; the dashed line is this unit's average. Hover a bar for the run.</p>
+              <div id="scue-speed-chart" class="scue-bars" role="img"></div>
+            </div>
+
+            <div class="stats-daily-chart-section">
+              <h3 class="section-subtitle">Average speed by streamer</h3>
+              <p class="stats-daily-chart-hint">A streamer well below the others can point to heavy fouling or a rough section.</p>
+              <div id="scue-by-streamer" class="scue-hbars"></div>
+            </div>
+
+            <h3 class="section-subtitle">Compare SCUE units</h3>
+            <div class="table-wrapper">
+              <table class="table scue-table">
+                <thead><tr><th>Unit</th><th>Runs</th><th>Distance</th><th>Running time</th><th>Avg speed</th><th>Best run</th><th>Missing finish</th></tr></thead>
+                <tbody id="scue-compare-body"></tbody>
+              </table>
+            </div>
+
+            <h3 class="section-subtitle" id="scue-runs-title">Runs</h3>
+            <div class="table-wrapper">
+              <table class="table scue-table">
+                <thead><tr><th>Start</th><th>Finish</th><th>Streamer</th><th>Sections</th><th>Distance</th><th>Duration</th><th>Speed</th><th>Tracker</th></tr></thead>
+                <tbody id="scue-runs-body"></tbody>
+              </table>
+            </div>
           </div>
         </section>
 

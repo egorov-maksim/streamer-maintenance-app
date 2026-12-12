@@ -29,6 +29,18 @@ describe("sectionEventsNewestFirst", () => {
 });
 
 describe("buildSectionTooltipHtml", () => {
+  it("tags SCUE cleanings with their serials and leaves other methods alone", () => {
+    const events = [
+      ev({ cleanedAt: ago(1), cleaningMethod: "scue", scueSerial: "99", trackerSerial: "515" }),
+      ev({ cleanedAt: ago(2) }),
+      ev({ cleanedAt: ago(3), cleaningMethod: "scue", scueSerial: "<b>", trackerSerial: null }),
+    ];
+    const html = buildSectionTooltipHtml({ ...base, events });
+    expect(html).toContain('<span class="tooltip-scue-tag">SCUE 99 · TRACK 515</span>');
+    expect(html.match(/tooltip-scue-tag/g)).toHaveLength(2);
+    expect(html).toContain("SCUE &lt;b&gt;");
+  });
+
   it("shows last method, days ago, total count and at most five recent cleanings", () => {
     const events = [
       ev({ cleanedAt: ago(42), cleaningMethod: "scraper-rope", cleaningCount: 2 }),

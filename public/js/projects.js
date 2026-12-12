@@ -21,8 +21,15 @@ import {
   parseEbFrontSelectValue,
   confirmStreamerTypes,
 } from "./streamer-types.js";
+import { renderScueUnits } from "./scue-units.js";
 
 let refreshCallbacks = {};
+
+/** Cards tied to the active project: streamer types and SCUE equipment. */
+async function renderProjectCards() {
+  await renderStreamerTypes();
+  await renderScueUnits();
+}
 
 export function initProjects(callbacks = {}) {
   refreshCallbacks = callbacks;
@@ -33,7 +40,7 @@ export function initProjects(callbacks = {}) {
 /** After a streamer type or a streamer's type/front eBird changed: fresh config, card, grid and heatmap. */
 async function refreshAfterLayoutChange() {
   await loadConfig();
-  await renderStreamerTypes();
+  await renderProjectCards();
   await renderStreamerDeploymentGrid();
   if (refreshCallbacks.renderHeatmap) await refreshCallbacks.renderHeatmap();
   if (refreshCallbacks.refreshStatsFiltered) await refreshCallbacks.refreshStatsFiltered();
@@ -189,7 +196,7 @@ export async function handleStreamerCountChange(previousNumCables, newNumCables)
       `Streamers ${newNumCables + 1}-${previousNumCables} are now hidden. Events and deployment data for those streamers still exist. ${isGrandSuperUser() ? 'Use "Cleanup orphaned streamers" to remove them.' : 'A GrandSuperUser can remove them with "Cleanup orphaned streamers".'}`
     );
   }
-  await renderStreamerTypes();
+  await renderProjectCards();
   await renderStreamerDeploymentGrid();
   if (refreshCallbacks.renderHeatmap) await refreshCallbacks.renderHeatmap();
 }
@@ -227,7 +234,7 @@ export async function performCleanupOrphanedStreamers() {
     });
     showSuccessToast("Cleanup complete", `Removed ${data.deletedEvents || 0} events and ${data.deletedDeployments || 0} deployment configs.`);
     await refresh();
-    await renderStreamerTypes();
+    await renderProjectCards();
     await renderStreamerDeploymentGrid();
   } catch (err) {
     console.error(err);
@@ -323,7 +330,7 @@ export async function activateProject(projectId) {
     updateConfigProjectLabel();
     showSuccessToast("Project Activated", `Streamer configuration loaded for ${project.projectNumber}.`);
     await refresh();
-    await renderStreamerTypes();
+    await renderProjectCards();
     await renderStreamerDeploymentGrid();
   } catch (err) {
     console.error(err);
@@ -356,7 +363,7 @@ export async function clearActiveProject() {
     updateConfigProjectLabel();
     const section = safeGet("streamer-deployment-section");
     if (section) section.style.display = "none";
-    await renderStreamerTypes();
+    await renderProjectCards();
     showSuccessToast("Project Cleared", "Using global configuration.");
     await refresh();
   } catch (err) {

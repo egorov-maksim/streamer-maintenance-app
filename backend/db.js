@@ -71,6 +71,10 @@ const COLUMN_MIGRATIONS = [
   { table: "noise_uploads", column: "water_speed_end", definition: "REAL" },
   // Time the noise sequence was recorded; upload time is used when it is missing.
   { table: "noise_uploads", column: "recorded_at", definition: "TEXT" },
+  // SCUE runs: serials of the SCUE and tracker used, and the run's finish time
+  { table: "cleaning_events", column: "scue_serial", definition: "TEXT" },
+  { table: "cleaning_events", column: "tracker_serial", definition: "TEXT" },
+  { table: "cleaning_events", column: "finished_at", definition: "TEXT" },
 ];
 
 /**

@@ -12,6 +12,7 @@ import {
 } from "./js/auth.js";
 import * as Projects from "./js/projects.js";
 import { renderStreamerTypes } from "./js/streamer-types.js";
+import { renderScueUnits } from "./js/scue-units.js";
 import { projects } from "./js/state.js";
 import { initModals } from "./js/modals.js";
 import { initUserManagement, loadUsers } from "./js/users.js";
@@ -298,6 +299,7 @@ async function initConfigApp() {
   await Projects.loadProjects();
   await Projects.loadBackups();
   await renderStreamerTypes();
+  await renderScueUnits();
   await Projects.renderStreamerDeploymentGrid();
 
   initModals();

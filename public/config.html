@@ -193,6 +193,33 @@
               </div>
             </div>
 
+            <!-- SCUE Equipment (tied to active project) -->
+            <div class="scue-units-section section-divider" id="scue-units-section" style="display: none;">
+              <h3 class="section-heading">⚙️ SCUE Equipment <span id="scue-units-project-label" class="text-muted font-normal"></span></h3>
+              <p class="info-text-sm">
+                Serial numbers offered in the cleaning dialog when <strong>SCUE</strong> is the method. The ticked serial in each list is pre-selected.
+                Removing a serial only hides it from new cleanings; past cleanings keep the serial they were logged with.
+              </p>
+              <div class="scue-units-grid mt-8">
+                <div class="scue-units-list">
+                  <h4 class="scue-units-title">SCUE units</h4>
+                  <ul class="scue-unit-items" id="scue-units-scue"></ul>
+                  <form class="scue-unit-add hidden" id="scue-units-add-scue">
+                    <input type="text" id="scue-units-new-scue" maxlength="20" placeholder="New SCUE serial" aria-label="New SCUE serial" autocomplete="off">
+                    <button type="submit" class="btn btn-primary btn-sm">Add</button>
+                  </form>
+                </div>
+                <div class="scue-units-list">
+                  <h4 class="scue-units-title">Trackers</h4>
+                  <ul class="scue-unit-items" id="scue-units-tracker"></ul>
+                  <form class="scue-unit-add hidden" id="scue-units-add-tracker">
+                    <input type="text" id="scue-units-new-tracker" maxlength="20" placeholder="New tracker serial" aria-label="New tracker serial" autocomplete="off">
+                    <button type="submit" class="btn btn-primary btn-sm">Add</button>
+                  </form>
+                </div>
+              </div>
+            </div>
+
             <!-- Per-Streamer Deployment Configuration -->
             <div class="streamer-deployment-section section-divider" id="streamer-deployment-section" style="display: none;">
               <div class="streamer-deployment-panel">

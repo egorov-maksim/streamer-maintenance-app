@@ -5,6 +5,7 @@
 
 import { escapeHtml, formatDateTime, methodLabel } from "./ui.js";
 import { DEFAULT_TOOLTIP_RECENT_COUNT } from "./tooltip-history-prefs.js";
+import { formatScueTag } from "./scue-format.js";
 
 const DAY_MS = 1000 * 60 * 60 * 24;
 
@@ -121,12 +122,15 @@ export function buildSectionTooltipHtml({
     const heading = recent.length === 1 ? "Last cleaning" : `Last ${recent.length} cleanings`;
     html += `<div class="tooltip-section"><div class="tooltip-row"><span class="tooltip-label">${heading}</span></div>`;
     recent.forEach((evt) => {
+      // SCUE runs show the serials used, e.g. "SCUE 99 · TRACK 515".
+      const tag = formatScueTag(evt);
       html += `
         <div class="tooltip-row">
           <span class="tooltip-value">${escapeHtml(formatDateTime(evt.cleanedAt))}</span>
           <span class="tooltip-method">${getMethodIcon(evt.cleaningMethod)} ${escapeHtml(methodLabel(evt.cleaningMethod))}</span>
         </div>
       `;
+      if (tag) html += `<div class="tooltip-row tooltip-scue-row"><span class="tooltip-scue-tag">${escapeHtml(tag)}</span></div>`;
     });
     html += `</div>`;
   }
