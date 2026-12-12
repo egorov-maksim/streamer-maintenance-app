@@ -401,8 +401,18 @@
           </label>
           <label id="modal-first-section-label">First Section <input type="number" id="modal-start" min="1" value="1"></label>
           <label id="modal-last-section-label">Last Section <input type="number" id="modal-end" min="1" value="1"></label>
-          <label>Date <input type="date" id="modal-date"></label>
-          <label>Time <input type="time" id="modal-time"></label>
+          <label id="modal-date-label">Date <input type="date" id="modal-date"></label>
+          <label id="modal-time-label">Time <input type="time" id="modal-time"></label>
+        </div>
+        <div class="scue-fields hidden" id="modal-scue-fields">
+          <div class="scue-fields-title">⚙️ SCUE equipment</div>
+          <div class="grid grid-2">
+            <label>SCUE serial <select id="modal-scue-serial"></select></label>
+            <label>Tracker serial <select id="modal-tracker-serial"></select></label>
+            <label>Finish date <input type="date" id="modal-finish-date"></label>
+            <label>Finish time <span class="label-hint">(optional)</span> <input type="time" id="modal-finish-time"></label>
+          </div>
+          <p class="scue-fields-note" id="modal-scue-note">Enter the finish time when the run is done; leave it empty and add it later from Edit if needed. Serial lists come from Config › SCUE Equipment.</p>
         </div>
         <div class="modal-summary">
           <div class="summary-item">
@@ -416,6 +426,14 @@
           <div class="summary-item">
             <span class="summary-label">Distance</span>
             <span class="summary-value" id="modal-summary-distance">75 m</span>
+          </div>
+          <div class="summary-item hidden" id="modal-summary-runtime-item">
+            <span class="summary-label">Run time</span>
+            <span class="summary-value" id="modal-summary-runtime">—</span>
+          </div>
+          <div class="summary-item hidden" id="modal-summary-speed-item">
+            <span class="summary-label">Avg speed</span>
+            <span class="summary-value" id="modal-summary-speed">—</span>
           </div>
         </div>
       </div>
@@ -480,8 +498,18 @@
           </label>
           <label>First Section <input type="number" id="edit-start" min="1" value="1"></label>
           <label>Last Section <input type="number" id="edit-end" min="1" value="1"></label>
-          <label>Date <input type="date" id="edit-date"></label>
-          <label>Time <input type="time" id="edit-time"></label>
+          <label id="edit-date-label">Date <input type="date" id="edit-date"></label>
+          <label id="edit-time-label">Time <input type="time" id="edit-time"></label>
+        </div>
+        <div class="scue-fields hidden" id="edit-scue-fields">
+          <div class="scue-fields-title">⚙️ SCUE equipment</div>
+          <div class="grid grid-2">
+            <label>SCUE serial <select id="edit-scue-serial"></select></label>
+            <label>Tracker serial <select id="edit-tracker-serial"></select></label>
+            <label>Finish date <input type="date" id="edit-finish-date"></label>
+            <label>Finish time <span class="label-hint">(optional)</span> <input type="time" id="edit-finish-time"></label>
+          </div>
+          <p class="scue-fields-note" id="edit-scue-note">Enter the finish time when the run is done; leave it empty and add it later from Edit if needed. Serial lists come from Config › SCUE Equipment.</p>
         </div>
       </div>
       <div class="modal-footer">

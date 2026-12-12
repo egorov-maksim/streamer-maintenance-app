@@ -4586,3 +4586,319 @@ body:has(#login-page:not(.hidden)) .version-banner {
   outline: 3px solid var(--primary-100);
   outline-offset: 2px;
 }
+
+/* =========================
+   SCUE: equipment lists, modal fields, tags, performance section
+   ========================= */
+
+/* Config page: SCUE Equipment card */
+.scue-units-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 16px;
+}
+
+.scue-units-list {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.scue-units-title {
+  margin: 0;
+  font-size: 15px;
+}
+
+.scue-unit-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.scue-unit-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 6px;
+  border: 1px solid #f3f4f6;
+  border-radius: 8px;
+}
+
+.scue-unit-item.is-default {
+  background: var(--primary-100);
+  border-color: #bfdbfe;
+}
+
+.scue-unit-tick {
+  width: var(--touch-target);
+  height: var(--touch-target);
+  flex: none;
+  border-radius: 8px;
+  border: 2px solid #6b7280;
+  background: #fff;
+  color: #fff;
+  font-size: 18px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.scue-unit-item.is-default .scue-unit-tick {
+  background: var(--primary);
+  border-color: var(--primary);
+  cursor: default;
+}
+
+.scue-unit-tick:disabled:not([aria-pressed="true"]) {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.scue-unit-serial {
+  font-weight: 700;
+  font-size: 16px;
+  min-width: 48px;
+}
+
+.scue-unit-note {
+  flex: 1;
+  font-size: 13px;
+  color: var(--muted-strong);
+}
+
+.scue-unit-empty {
+  font-size: 13px;
+  padding: 6px 2px;
+}
+
+.scue-unit-add {
+  display: flex;
+  gap: 8px;
+}
+
+.scue-unit-add input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Cleaning modals: SCUE block */
+.scue-fields {
+  margin-top: 14px;
+  padding: 12px;
+  border: 1px solid #bfdbfe;
+  background: #eff6ff;
+  border-radius: 12px;
+}
+
+.scue-fields-title {
+  font-weight: 700;
+  color: #1e3a8a;
+  margin-bottom: 8px;
+}
+
+.scue-fields-note {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: #1e40af;
+  line-height: 1.45;
+}
+
+.label-hint {
+  font-weight: 400;
+  color: var(--muted-strong);
+}
+
+/* Tooltip and events log: "SCUE 99 · TRACK 515" */
+.tooltip-scue-row {
+  padding-top: 0;
+  justify-content: flex-end;
+}
+
+.tooltip-scue-tag {
+  font-size: 12px;
+  font-weight: 600;
+  color: #bfdbfe;
+  background: #1e3a8a;
+  border-radius: 6px;
+  padding: 2px 8px;
+  white-space: nowrap;
+}
+
+.scue-tag {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #1e40af;
+  white-space: nowrap;
+}
+
+/* Stats page: SCUE Performance */
+.scue-finding {
+  font-size: 18px;
+  font-weight: 700;
+  color: #111827;
+  margin: 12px 0;
+  line-height: 1.3;
+}
+
+.scue-performance-card .kpis {
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+}
+
+.scue-kpi-down {
+  color: #c2410c;
+  font-weight: 600;
+}
+
+.scue-kpi-up {
+  color: #15803d;
+  font-weight: 600;
+}
+
+.scue-bars-plot {
+  position: relative;
+  height: 220px;
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  padding: 18px 6px 0;
+  border-left: 1px solid #9ca3af;
+  border-bottom: 1px solid #9ca3af;
+}
+
+.scue-bar-col {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  justify-content: center;
+}
+
+.scue-bar {
+  position: absolute;
+  bottom: 0;
+  width: 80%;
+  max-width: 40px;
+  border-radius: 4px 4px 0 0;
+  background: #93c5fd;
+}
+
+.scue-bar.recent {
+  background: #1d4ed8;
+}
+
+.scue-bar-value {
+  position: absolute;
+  font-size: 11px;
+  color: #374151;
+  font-variant-numeric: tabular-nums;
+}
+
+.scue-bars-avg {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 2px dashed #1d4ed8;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.scue-bars-avg-label {
+  position: absolute;
+  right: 0;
+  top: -18px;
+  font-size: 12px;
+  color: #1d4ed8;
+  background: #fff;
+  padding: 0 4px;
+}
+
+.scue-bars-labels {
+  display: flex;
+  gap: 4px;
+  padding: 4px 6px 0 7px;
+}
+
+.scue-bar-label {
+  flex: 1 1 0;
+  min-width: 0;
+  text-align: center;
+  font-size: 11px;
+  color: var(--muted-strong);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: clip;
+}
+
+.scue-hbars {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.scue-hbar-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.scue-hbar-name {
+  width: 36px;
+  flex: none;
+  color: #374151;
+  font-weight: 600;
+}
+
+.scue-hbar-track {
+  flex: 1;
+  height: 20px;
+  background: #f3f4f6;
+  border-radius: 6px;
+}
+
+.scue-hbar-fill {
+  height: 100%;
+  border-radius: 6px;
+  background: var(--primary);
+}
+
+.scue-hbar-value {
+  flex: none;
+  min-width: 140px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.scue-table td,
+.scue-table th {
+  white-space: nowrap;
+}
+
+.scue-row-selected td {
+  background: #eff6ff;
+}
+
+@media (max-width: 600px) {
+  .scue-hbar-value {
+    min-width: 0;
+  }
+  .scue-bar-value {
+    display: none;
+  }
+}
+
+/* Run time / speed rows are hidden for other methods: no divider under the last visible row */
+.modal-summary .summary-item:has(+ .summary-item.hidden) {
+  border-bottom: none;
+}
+
+.scue-performance-card .section-subtitle {
+  margin-top: 24px;
+}

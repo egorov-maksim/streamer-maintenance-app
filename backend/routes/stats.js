@@ -22,6 +22,7 @@ const {
   computeNoiseEfficiencyByRange,
 } = require("../utils/cleaningNoiseEfficiency");
 const { buildNoiseRmsHistory } = require("../utils/noiseRmsHistory");
+const { SCUE_METHOD, buildScueRuns, buildScuePerformance } = require("../utils/scue");
 
 /**
  * Resolve config for stats/last-cleaned: when project is in query or the vessel has an active project, use that project's sectionsPerCable and useRopeForTail.
@@ -630,6 +631,54 @@ function createStatsRouter(authMiddleware) {
     } catch (err) {
       console.error("GET /api/stats/noise-rms-history failed", err);
       sendError(res, 500, "Failed to fetch noise RMS history");
+    }
+  });
+
+  /**
+   * GET /api/stats/scue-performance?project=&start=&end=
+   * SCUE runs of a project grouped by SCUE serial: distance, running time, speed (m/min),
+   * recent trend, speed per streamer and the run list. start/end (ISO) limit runs by start time.
+   */
+  router.get("/api/stats/scue-performance", authMiddleware, async (req, res) => {
+    try {
+      const { project, start, end } = req.query;
+      if (!project) return sendError(res, 400, "project query param is required");
+      for (const [name, value] of [["start", start], ["end", end]]) {
+        if (value !== undefined && value !== "" && Number.isNaN(Date.parse(value))) {
+          return sendError(res, 400, `Invalid ${name} time`);
+        }
+      }
+      const config = await getEffectiveConfig(req);
+      const projectRow = await getOneCamelized(
+        "SELECT project_number, vessel_tag FROM projects WHERE project_number = ?",
+        [project]
+      );
+      if (!projectRow) return sendError(res, 404, `Project ${project} not found`);
+
+      const conditions = ["cleaning_method = ?", "project_number = ?"];
+      const params = [SCUE_METHOD, project];
+      if (req.vesselScope) {
+        conditions.push("vessel_tag = ?");
+        params.push(req.vesselScope);
+      }
+      if (start) {
+        conditions.push("datetime(cleaned_at) >= datetime(?)");
+        params.push(new Date(start).toISOString());
+      }
+      if (end) {
+        conditions.push("datetime(cleaned_at) <= datetime(?)");
+        params.push(new Date(end).toISOString());
+      }
+      const events = await getAllCamelized(
+        `SELECT id, streamer_id, section_index_start, section_index_end, section_type, cleaning_method,
+                cleaned_at, finished_at, scue_serial, tracker_serial
+           FROM cleaning_events WHERE ${conditions.join(" AND ")}`,
+        params
+      );
+      const runs = buildScueRuns(events, config.streamerGeometry, config.sectionLength || 75);
+      res.json(buildScuePerformance(runs));
+    } catch (err) {
+      handleRouteError(res, err, "Failed to get SCUE performance");
     }
   });
 

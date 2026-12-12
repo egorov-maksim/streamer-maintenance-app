@@ -27,6 +27,11 @@ CREATE TABLE IF NOT EXISTS cleaning_events (
   project_number TEXT,
   vessel_tag TEXT,
   added_by_usertag TEXT,
+  -- SCUE runs only (cleaning_method = 'scue'): serials of the SCUE and tracker used, and when
+  -- the run finished. cleaned_at is the run's start; speed = distance / (finished_at - cleaned_at).
+  scue_serial TEXT,
+  tracker_serial TEXT,
+  finished_at TEXT,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY(project_number) REFERENCES projects(project_number) ON DELETE CASCADE
 );
@@ -116,6 +121,23 @@ CREATE TABLE IF NOT EXISTS streamer_types (
 );
 
 CREATE INDEX IF NOT EXISTS idx_streamer_types_project ON streamer_types(project_id);
+
+-- SCUE equipment per project: serial numbers offered in the cleaning modal when SCUE is the
+-- method. kind 'scue' is the cleaning unit, 'tracker' the tracker fitted to it. At most one
+-- row per (project, kind) has is_default = 1; that serial is pre-selected in the modal.
+-- Events copy the serial as text, so removing a row here never changes past events.
+CREATE TABLE IF NOT EXISTS scue_units (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id INTEGER NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('scue', 'tracker')),
+  serial TEXT NOT NULL COLLATE NOCASE,
+  is_default INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE,
+  UNIQUE(project_id, kind, serial)
+);
+
+CREATE INDEX IF NOT EXISTS idx_scue_units_project ON scue_units(project_id);
 
 -- User accounts, managed from the Config page. Seeded once from AUTH_USERS when empty.
 -- vessel_tag is NULL only for grandsuperuser (always global).

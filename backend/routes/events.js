@@ -8,6 +8,7 @@ const { requireValidId, isSafeText } = require("../utils/validation");
 const { sendError, httpError } = require("../utils/errors");
 const { isGlobalUser } = require("../middleware/auth");
 const { splitSectionRange, validateRangeForType } = require("../utils/sectionType");
+const { parseScueEventFields } = require("../utils/scue");
 
 /**
  * Look up the effective sectionsPerCable for a specific streamer in a project,
@@ -140,6 +141,9 @@ function createEventsRouter(authMiddleware, adminOrAbove, superUserOnly) {
       }
       const textErr = eventTextError(cleaning_method, bodyData.added_by_usertag);
       if (textErr) return sendError(res, textErr.status, textErr.message);
+      const scue = parseScueEventFields(bodyData, cleaning_method, cleaned_at);
+      if (!scue.ok) return sendError(res, 400, scue.message);
+      const scueValues = [scue.value.scue_serial ?? null, scue.value.tracker_serial ?? null, scue.value.finished_at ?? null];
 
       const config = await loadConfig();
       const projectNumberMissing = project_number === undefined || project_number === null || project_number === "";
@@ -183,8 +187,8 @@ function createEventsRouter(authMiddleware, adminOrAbove, superUserOnly) {
 
       const insertOne = async (sectionType, start, end) => {
         const result = await runAsync(
-          `INSERT INTO cleaning_events (streamer_id, section_index_start, section_index_end, section_type, cleaning_method, cleaned_at, cleaning_count, project_number, vessel_tag, added_by_usertag)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO cleaning_events (streamer_id, section_index_start, section_index_end, section_type, cleaning_method, cleaned_at, cleaning_count, project_number, vessel_tag, added_by_usertag, scue_serial, tracker_serial, finished_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             streamer_id,
             start,
@@ -196,6 +200,7 @@ function createEventsRouter(authMiddleware, adminOrAbove, superUserOnly) {
             finalProjectNumber,
             finalVesselTag,
             addedByUsertag,
+            ...scueValues,
           ]
         );
         return getOneCamelized("SELECT * FROM cleaning_events WHERE id = ?", [result.lastID]);
@@ -278,6 +283,15 @@ function createEventsRouter(authMiddleware, adminOrAbove, superUserOnly) {
       if (!existing) {
         return sendError(res, 404, "Event not found");
       }
+      const scue = parseScueEventFields(bodyData, cleaning_method, cleaned_at);
+      if (!scue.ok) return sendError(res, 400, scue.message);
+      // A field the body leaves out keeps its stored value (e.g. a merge that only widens the range).
+      const keep = (key, stored) => (scue.value[key] !== undefined ? scue.value[key] : stored ?? null);
+      const scueValues = [
+        keep("scue_serial", existing.scueSerial),
+        keep("tracker_serial", existing.trackerSerial),
+        keep("finished_at", existing.finishedAt),
+      ];
 
       // Per-vessel users cannot modify events from another vessel.
       if (req.vesselScope && existing.vesselTag && existing.vesselTag !== req.vesselScope) {
@@ -345,7 +359,8 @@ function createEventsRouter(authMiddleware, adminOrAbove, superUserOnly) {
 
       await runAsync(
         `UPDATE cleaning_events
-       SET streamer_id = ?, section_index_start = ?, section_index_end = ?, section_type = ?, cleaning_method = ?, cleaned_at = ?, cleaning_count = ?, project_number = ?, vessel_tag = ?
+       SET streamer_id = ?, section_index_start = ?, section_index_end = ?, section_type = ?, cleaning_method = ?, cleaned_at = ?, cleaning_count = ?, project_number = ?, vessel_tag = ?,
+           scue_serial = ?, tracker_serial = ?, finished_at = ?
        WHERE id = ?`,
         [
           streamer_id,
@@ -357,6 +372,7 @@ function createEventsRouter(authMiddleware, adminOrAbove, superUserOnly) {
           Number.isFinite(cleaning_count) ? cleaning_count : 1,
           finalProjectNumber,
           finalVesselTag,
+          ...scueValues,
           id,
         ]
       );
@@ -440,6 +456,12 @@ function createEventsRouter(authMiddleware, adminOrAbove, superUserOnly) {
             errors.push({ row, reason: textErr.message });
             continue;
           }
+          const scue = parseScueEventFields(bodyData, cleaning_method, cleaned_at);
+          if (!scue.ok) {
+            errors.push({ row, reason: scue.message });
+            continue;
+          }
+          const scueValues = [scue.value.scue_serial ?? null, scue.value.tracker_serial ?? null, scue.value.finished_at ?? null];
 
           let finalProjectNumber = project_number ?? null;
           let finalVesselTag = vessel_tag || null;
@@ -492,10 +514,11 @@ function createEventsRouter(authMiddleware, adminOrAbove, superUserOnly) {
             await runAsync(
               `INSERT INTO cleaning_events
                 (streamer_id, section_index_start, section_index_end, section_type,
-                 cleaning_method, cleaned_at, cleaning_count, project_number, vessel_tag, added_by_usertag)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                 cleaning_method, cleaned_at, cleaning_count, project_number, vessel_tag, added_by_usertag,
+                 scue_serial, tracker_serial, finished_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
               [streamer_id, start, end, sectionType, cleaning_method, cleaned_at,
-               count, finalProjectNumber, finalVesselTag, addedBy]
+               count, finalProjectNumber, finalVesselTag, addedBy, ...scueValues]
             );
           };
 

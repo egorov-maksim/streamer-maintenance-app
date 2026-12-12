@@ -39,6 +39,16 @@ import {
 import { toDateInputValue, toTimeInputValue } from "./js/date-utils.js";
 import { parseCsvEventRows } from "./js/csv-import.js";
 import {
+  SCUE_METHOD,
+  splitScueUnits,
+  buildSerialOptions,
+  localInputsToIso,
+  runSpeed,
+  formatDuration,
+  formatSpeed,
+  formatScueTag,
+} from "./js/scue-format.js";
+import {
   setOnShowAppCallback,
   loadSession,
   validateSession,
@@ -758,6 +768,7 @@ function editEventPrompt(id) {
   safeGet('edit-date').value = toDateInputValue(dateObj);
   safeGet('edit-time').value = toTimeInputValue(dateObj);
 
+  prepareScueFields('edit', evt.projectNumber, evt);
   safeGet('edit-modal').classList.add('show');
 }
 
@@ -793,6 +804,12 @@ async function saveEditedEvent() {
   const streamerId = streamerNum;
   const datetimeIso = new Date(`${dateVal}T${timeVal}`).toISOString();
 
+  const scue = readScueFields('edit', datetimeIso);
+  if (!scue.ok) {
+    showErrorToast('Check Finish Time', scue.message);
+    return;
+  }
+
   const body = {
     streamerId: streamerId,
     sectionIndexStart: actualStart,
@@ -802,6 +819,7 @@ async function saveEditedEvent() {
     cleaningCount: 1,
     projectNumber: projectNumber,
     vesselTag: vesselTag,
+    ...scue.value,
   };
 
   await updateEvent(id, body);
@@ -1132,7 +1150,7 @@ async function renderLog() {
       <td data-label="Section Range">${rangeLabel}</td>
       <td data-label="EB Range">${ebRange}</td>
       <td data-label="Length">${distance} m</td>
-      <td data-label="Method">${escapeHtml(methodLabel(evt.cleaningMethod))}</td>
+      <td data-label="Method">${escapeHtml(methodLabel(evt.cleaningMethod))}${formatScueTag(evt) ? `<span class="scue-tag">${escapeHtml(formatScueTag(evt))}</span>` : ''}</td>
       <td data-label="Action" class="log-actions-cell">${actionButtons}</td>
     `;
     tbody.appendChild(tr);
@@ -1991,6 +2009,7 @@ function showConfirmationModal() {
   safeGet('modal-date').value = toDateInputValue(now);
   safeGet('modal-time').value = toTimeInputValue(now);
 
+  prepareScueFields('modal', currentModalProjectNumber(), null);
   updateModalSummary();
   safeGet('confirmation-modal').classList.add('show');
   
@@ -1998,7 +2017,117 @@ function showConfirmationModal() {
   streamerInput.oninput = updateModalSummary;
   startInput.oninput = updateModalSummary;
   endInput.oninput = updateModalSummary;
-  methodSelect.oninput = updateModalSummary;
+  methodSelect.oninput = () => {
+    renderScueFields('modal');
+    updateModalSummary();
+  };
+  for (const id of ['modal-date', 'modal-time', 'modal-finish-date', 'modal-finish-time']) {
+    safeGet(id).oninput = updateModalSummary;
+  }
+}
+
+/** Project the confirmation modal saves into (same rule as confirmCleaning). */
+function currentModalProjectNumber() {
+  const activeProject = projects.find(p => p.isActive);
+  return selectedProjectFilter || config.activeProjectNumber || (activeProject ? activeProject.projectNumber : null);
+}
+
+/* ------------ SCUE fields (confirmation + edit modals) ------------ */
+
+// Per modal ('modal' = confirmation, 'edit'): serial lists of the event's project and a
+// counter so a slow load for a previous opening cannot overwrite the current one.
+const scueModalState = {
+  modal: { lists: { scue: [], tracker: [] }, selected: {}, token: 0 },
+  edit: { lists: { scue: [], tracker: [] }, selected: {}, token: 0 },
+};
+
+function fillSerialSelect(select, list, selected) {
+  if (!select) return;
+  select.replaceChildren(
+    ...buildSerialOptions(list, selected).map((o) => {
+      const opt = document.createElement('option');
+      opt.value = o.value;
+      opt.textContent = o.label;
+      opt.selected = o.selected;
+      return opt;
+    })
+  );
+}
+
+/** Shows the SCUE block and relabels Date/Time as the run's start when the method is SCUE. */
+function renderScueFields(prefix) {
+  const isScue = safeGet(`${prefix}-method`)?.value === SCUE_METHOD;
+  safeGet(`${prefix}-scue-fields`)?.classList.toggle('hidden', !isScue);
+  const dateLabel = safeGet(`${prefix}-date-label`);
+  const timeLabel = safeGet(`${prefix}-time-label`);
+  if (dateLabel) dateLabel.childNodes[0].textContent = isScue ? 'Start date ' : 'Date ';
+  if (timeLabel) timeLabel.childNodes[0].textContent = isScue ? 'Start time ' : 'Time ';
+  if (prefix === 'modal') {
+    safeGet('modal-summary-runtime-item')?.classList.toggle('hidden', !isScue);
+    safeGet('modal-summary-speed-item')?.classList.toggle('hidden', !isScue);
+  }
+}
+
+/**
+ * Fills the SCUE block of a modal: finish date/time from the event (or the start date and an
+ * empty time for a new run), then the serial selects once the project's lists have loaded.
+ * A new run, or an event that was not SCUE before, gets the ticked default serials.
+ */
+async function prepareScueFields(prefix, projectNumber, evt) {
+  const state = scueModalState[prefix];
+  const token = ++state.token;
+  const wasScue = evt && evt.cleaningMethod === SCUE_METHOD;
+  state.selected = wasScue
+    ? { scue: evt.scueSerial ?? null, tracker: evt.trackerSerial ?? null }
+    : { scue: undefined, tracker: undefined };
+
+  if (wasScue && evt.finishedAt) {
+    const finished = new Date(evt.finishedAt);
+    safeGet(`${prefix}-finish-date`).value = toDateInputValue(finished);
+    safeGet(`${prefix}-finish-time`).value = toTimeInputValue(finished);
+  } else {
+    safeGet(`${prefix}-finish-date`).value = safeGet(`${prefix}-date`).value;
+    safeGet(`${prefix}-finish-time`).value = '';
+  }
+  fillSerialSelect(safeGet(`${prefix}-scue-serial`), state.lists.scue, state.selected.scue);
+  fillSerialSelect(safeGet(`${prefix}-tracker-serial`), state.lists.tracker, state.selected.tracker);
+  renderScueFields(prefix);
+
+  let lists = { scue: [], tracker: [] };
+  const project = projects.find((p) => String(p.projectNumber) === String(projectNumber));
+  if (project) {
+    try {
+      lists = splitScueUnits(await API.fetchScueUnits(project.id));
+    } catch (err) {
+      console.error('Failed to load SCUE serials', err);
+    }
+  }
+  if (token !== state.token) return;
+  state.lists = lists;
+  fillSerialSelect(safeGet(`${prefix}-scue-serial`), lists.scue, state.selected.scue);
+  fillSerialSelect(safeGet(`${prefix}-tracker-serial`), lists.tracker, state.selected.tracker);
+}
+
+/**
+ * SCUE fields of a modal for the save body. Other methods send nothing (the server clears them).
+ * An empty finish time saves the run without one; a finish date with no time is ignored.
+ * @returns {{ok: true, value: Object} | {ok: false, message: string}}
+ */
+function readScueFields(prefix, startIso) {
+  if (safeGet(`${prefix}-method`)?.value !== SCUE_METHOD) return { ok: true, value: {} };
+  const finishDate = safeGet(`${prefix}-finish-date`).value || safeGet(`${prefix}-date`).value;
+  const finishedAt = localInputsToIso(finishDate, safeGet(`${prefix}-finish-time`).value);
+  if (finishedAt && startIso && Date.parse(finishedAt) <= Date.parse(startIso)) {
+    return { ok: false, message: 'The finish time must be after the start time.' };
+  }
+  return {
+    ok: true,
+    value: {
+      scueSerial: safeGet(`${prefix}-scue-serial`).value || null,
+      trackerSerial: safeGet(`${prefix}-tracker-serial`).value || null,
+      finishedAt,
+    },
+  };
 }
 
 function updateModalSummary() {
@@ -2030,6 +2159,15 @@ function updateModalSummary() {
   safeGet('modal-summary-range').textContent = rangeText;
   safeGet('modal-summary-channels').textContent = channelText;
   safeGet('modal-summary-distance').textContent = `${distance} m`;
+
+  if (safeGet('modal-method')?.value === SCUE_METHOD) {
+    const startIso = localInputsToIso(safeGet('modal-date').value, safeGet('modal-time').value);
+    const finishDate = safeGet('modal-finish-date').value || safeGet('modal-date').value;
+    const finishIso = localInputsToIso(finishDate, safeGet('modal-finish-time').value);
+    const run = runSpeed(startIso, finishIso, distance);
+    safeGet('modal-summary-runtime').textContent = run && !run.error ? formatDuration(run.durationMin) : (run?.error || '—');
+    safeGet('modal-summary-speed').textContent = run && !run.error ? formatSpeed(run.speedMPerMin) : '—';
+  }
 }
 
 function closeConfirmationModal() {
@@ -2081,6 +2219,13 @@ async function confirmCleaning() {
       ? new Date(`${dateVal}T${timeVal}`).toISOString()
       : new Date().toISOString();
 
+    const scue = readScueFields('modal', cleanedAt);
+    if (!scue.ok) {
+      showErrorToast('Check Finish Time', scue.message);
+      setIsFinalizing(false);
+      return;
+    }
+
     const body = {
       streamerId: streamerId,
       sectionIndexStart: actualStart,
@@ -2089,7 +2234,8 @@ async function confirmCleaning() {
       cleanedAt,
       cleaningCount: 1,
       projectNumber: projectNumber,
-      vesselTag: config.vesselTag || null
+      vesselTag: config.vesselTag || null,
+      ...scue.value,
     };
 
     const recentClean = checkRecentCleanings(streamerId, actualStart, actualEnd, cleanedAt);
@@ -2100,7 +2246,8 @@ async function confirmCleaning() {
       return;
     }
 
-    const adjacentMatch = checkAdjacentEvents(streamerId, actualStart, actualEnd, method, cleanedAt);
+    // SCUE runs are timed one by one, so they are never merged into a neighbouring run.
+    const adjacentMatch = method === SCUE_METHOD ? null : checkAdjacentEvents(streamerId, actualStart, actualEnd, method, cleanedAt);
     if (adjacentMatch) {
       setIsFinalizing(false);
       closeConfirmationModal();
@@ -2562,6 +2709,7 @@ function setupEventListeners() {
   safeGet('btn-edit-close')?.addEventListener('click', closeEditModal);
   safeGet('btn-edit-cancel')?.addEventListener('click', closeEditModal);
   safeGet('btn-edit-save')?.addEventListener('click', saveEditedEvent);
+  safeGet('edit-method')?.addEventListener('change', () => renderScueFields('edit'));
   document.querySelector('#edit-modal .modal-overlay')?.addEventListener('click', closeEditModal);
 
   // Sortable table headers

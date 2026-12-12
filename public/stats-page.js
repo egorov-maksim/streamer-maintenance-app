@@ -20,6 +20,7 @@ import {
 } from "./js/state.js";
 import { refreshStatsFiltered, resetFilter, initCleaningEventsKpiModal } from "./js/stats.js";
 import { renderNoiseRmsHistoryChart } from "./js/noise-rms-history-chart.js";
+import { renderScuePerformance } from "./js/scue-performance.js";
 import { initModals } from "./js/modals.js";
 import { initPDFGeneration } from "./pdf-generator.js";
 import { startVersionCheck } from "./js/version-check.js";
@@ -363,8 +364,15 @@ function setupNoiseEfficiencyListeners() {
 // ── End noise efficiency KPI ──────────────────────────────────────────────────
 
 function setupStatsEventListeners() {
-  safeGet("btn-apply-filter")?.addEventListener("click", () => refreshStatsFiltered());
-  safeGet("btn-reset-filter")?.addEventListener("click", resetFilter);
+  const scueProject = () => safeGet("stats-project-filter")?.value || null;
+  safeGet("btn-apply-filter")?.addEventListener("click", async () => {
+    await refreshStatsFiltered();
+    await renderScuePerformance(scueProject());
+  });
+  safeGet("btn-reset-filter")?.addEventListener("click", async () => {
+    await resetFilter();
+    await renderScuePerformance(scueProject());
+  });
 
   safeGet("stats-project-filter")?.addEventListener("change", async (e) => {
     const projectNumber = e.target.value || null;
@@ -379,6 +387,7 @@ function setupStatsEventListeners() {
       await populateNoiseUploadSelectors(projectNumber);
     }
     await renderNoiseRmsHistoryChart(projectNumber);
+    await renderScuePerformance(projectNumber);
   });
 }
 
@@ -402,6 +411,7 @@ async function initStatsApp() {
     await populateNoiseUploadSelectors(initialProject);
   }
   await renderNoiseRmsHistoryChart(initialProject || null);
+  await renderScuePerformance(initialProject || null);
 
   initModals();
   initCleaningEventsKpiModal();
