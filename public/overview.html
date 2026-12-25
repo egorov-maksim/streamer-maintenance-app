@@ -81,7 +81,6 @@
       <header class="overview-header">
         <div>
           <h1>Fleet Overview</h1>
-          <p id="overview-context" class="subheader"></p>
         </div>
         <div class="overview-controls">
           <label>Vessel
@@ -98,20 +97,67 @@
       </header>
 
       <main>
+        <section id="overview-fleet" class="card">
+          <h2 class="card-title">All vessels</h2>
+          <p class="overview-msg">Most overdue sections first. Select a vessel to see its details below.</p>
+          <div id="overview-fleet-error" class="overview-error hidden" role="alert"></div>
+          <p id="overview-fleet-msg" class="overview-msg hidden"></p>
+          <div id="overview-fleet-table"></div>
+        </section>
+
+        <div id="overview-detail" class="overview-detail-header">
+          <h2 id="overview-detail-title"></h2>
+          <p id="overview-context" class="subheader"></p>
+        </div>
         <div id="overview-error" class="overview-error hidden" role="alert"></div>
-        <div id="overview-kpis" class="kpis"></div>
+        <div id="overview-kpis" class="kpis overview-kpi-grid"></div>
+
+        <section id="overview-heatmap-section" class="card">
+          <h2 class="card-title">Section heatmap</h2>
+          <p id="overview-heatmap-msg" class="overview-msg hidden"></p>
+          <div id="overview-heatmap-body" class="hidden">
+            <div class="hm-orientation-controls" role="group" aria-label="Colour the heatmap by">
+              <button type="button" id="overview-hm-age" class="btn btn-sm btn-outline">Days since cleaning</button>
+              <button type="button" id="overview-hm-noise" class="btn btn-sm btn-outline">Noise (RMS)</button>
+            </div>
+            <div id="overview-hm-upload-row" class="overview-controls overview-hm-upload hidden">
+              <label>Noise upload
+                <select id="overview-hm-upload"></select>
+              </label>
+            </div>
+            <p id="overview-hm-upload-msg" class="overview-msg hidden" role="status"></p>
+            <p id="overview-hm-desc" class="overview-msg"></p>
+            <div class="overview-hm-legend">
+              <div class="heatmap-legend-bar-wrap">
+                <div id="overview-hm-bar" class="heatmap-legend-gradient-bar"></div>
+                <div id="overview-hm-ticks" class="heatmap-legend-ticks"></div>
+              </div>
+              <div class="badge"><span class="legend-swatch legend-swatch-never"></span> <span id="overview-hm-grey-label">Never cleaned</span></div>
+            </div>
+            <div id="overview-heatmap"></div>
+          </div>
+        </section>
 
         <section id="overview-cleaning" class="card">
           <h2 class="card-title">Cleaning</h2>
           <p id="overview-cleaning-msg" class="overview-msg hidden"></p>
           <div class="overview-chart"><canvas id="overview-daily-distance-chart"></canvas></div>
           <div id="overview-overdue"></div>
+          <div id="overview-methods"></div>
+          <div id="overview-ebirds"></div>
+        </section>
+
+        <section id="overview-scue" class="card hidden">
+          <h2 class="card-title">SCUE</h2>
+          <p id="overview-scue-msg" class="overview-msg hidden"></p>
+          <div id="overview-scue-kpis" class="kpis overview-kpi-grid"></div>
         </section>
 
         <section id="overview-noise" class="card">
           <h2 class="card-title">Noise</h2>
           <p id="overview-noise-msg" class="overview-msg hidden"></p>
           <div class="overview-chart"><canvas id="overview-rms-chart"></canvas></div>
+          <div id="overview-noise-readings"></div>
           <div id="overview-worst-streamers"></div>
         </section>
 
@@ -128,6 +174,7 @@
 
   <script src="/libs/chart.umd.min.js"></script>
   <script src="/libs/notyf.min.js"></script>
+  <script src="/libs/chroma.min.js"></script>
   <script type="module" src="/overview-page.js"></script>
 </body>
 </html>

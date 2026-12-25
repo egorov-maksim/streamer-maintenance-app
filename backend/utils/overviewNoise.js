@@ -21,8 +21,22 @@ function instant(value) {
 }
 
 /**
+ * Index of the upload the latest one is compared with: the last one before it that was
+ * measured before the window started. -1 when there is none.
+ * @param {Array<{ measuredAt: string }>} uploads oldest first
+ * @param {string} windowStart ISO
+ */
+function previousUploadIndex(uploads, windowStart) {
+  const startMs = Date.parse(windowStart);
+  for (let i = uploads.length - 2; i >= 0; i--) {
+    if (instant(uploads[i].measuredAt) < startMs) return i;
+  }
+  return -1;
+}
+
+/**
  * Noise KPIs of a project: latest and previous average RMS, worst streamers and the RMS trend.
- * @param {Array<{ id: number, measuredAt: string }>} uploads oldest first
+ * @param {Array<{ id: number, measuredAt: string, waterSpeedStart?: number|null, waterSpeedEnd?: number|null }>} uploads oldest first
  * @param {Array<{ uploadId: number, cableNumber: number, sectionNumber: number, rmsValue: number }>} noiseRows
  * @param {Object<number, number>} sectionsPerCableMap
  * @param {number} numCables
@@ -30,14 +44,17 @@ function instant(value) {
  * @param {string} windowEnd ISO, exclusive
  * @returns {{ latestAvgRms: number|null, previousAvgRms: number|null, deltaPct: number|null, uploadsInWindow: number,
  *   worstStreamers: Array<{ streamerId: number, avgRms: number }>,
- *   rmsHistory: Array<{ uploadId: number, measuredAt: string, avgRms: number|null }> }}
+ *   rmsHistory: Array<{ uploadId: number, label: string|null, measuredAt: string, avgRms: number|null, waterSpeedStart: number|null, waterSpeedEnd: number|null }> }}
  */
 function buildNoiseOverview(uploads, noiseRows, sectionsPerCableMap, numCables, windowStart, windowEnd) {
   const history = buildNoiseRmsHistory(uploads, noiseRows, sectionsPerCableMap, numCables);
   const rmsHistory = uploads.map((upload, i) => ({
     uploadId: upload.id,
+    label: upload.label,
     measuredAt: upload.measuredAt,
     avgRms: meanOf(history.streamers.map((s) => s.avgRms[i])),
+    waterSpeedStart: upload.waterSpeedStart,
+    waterSpeedEnd: upload.waterSpeedEnd,
   }));
 
   const startMs = Date.parse(windowStart);
@@ -46,13 +63,8 @@ function buildNoiseOverview(uploads, noiseRows, sectionsPerCableMap, numCables, 
   const uploadsInWindow = times.filter((t) => t >= startMs && t < endMs).length;
 
   const latestIdx = uploads.length - 1;
-  let previousAvgRms = null;
-  for (let i = latestIdx - 1; i >= 0; i--) {
-    if (times[i] < startMs) {
-      previousAvgRms = rmsHistory[i].avgRms;
-      break;
-    }
-  }
+  const previousIdx = previousUploadIndex(uploads, windowStart);
+  const previousAvgRms = previousIdx >= 0 ? rmsHistory[previousIdx].avgRms : null;
   const latestAvgRms = latestIdx >= 0 ? rmsHistory[latestIdx].avgRms : null;
 
   const worstStreamers =
@@ -107,4 +119,4 @@ function buildEfficiencyPairs(uploads, rowsByUploadId, activeEvents, maxPairs = 
   return pairs.slice(-maxPairs);
 }
 
-module.exports = { buildNoiseOverview, buildEfficiencyPairs };
+module.exports = { previousUploadIndex, buildNoiseOverview, buildEfficiencyPairs };

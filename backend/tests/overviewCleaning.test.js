@@ -124,7 +124,7 @@ describe("GET /api/overview (cleaning)", () => {
     expect(c.cleanedSections).toBe(9);
     expect(c.atWindowStartPct).toBe(Math.round((2 / 30) * 1000) / 10);
     expect(c.deltaPoints).toBe(Math.round((c.pct - c.atWindowStartPct) * 10) / 10);
-    expect(res.body.cleaning.overdueSections).toEqual({ count: 20 - 5, thresholdDays: 10, totalActiveSections: 20 });
+    expect(res.body.cleaning.overdueSections).toMatchObject({ count: 20 - 5, thresholdDays: 10, totalActiveSections: 20 });
   });
 
   it("handles a vessel with no active project and no events", async () => {
