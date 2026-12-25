@@ -10,6 +10,8 @@ describe("supervisor lock-in", () => {
       expect(isSupervisorAllowed("GET", "/api/overview/vessels")).toBe(true);
       expect(isSupervisorAllowed("GET", "/api/overview/fleet")).toBe(true);
       expect(isSupervisorAllowed("POST", "/api/overview/fleet")).toBe(false);
+      expect(isSupervisorAllowed("GET", "/api/overview/noise-sections")).toBe(true);
+      expect(isSupervisorAllowed("DELETE", "/api/overview/noise-sections")).toBe(false);
       expect(isSupervisorAllowed("GET", "/api/overview/vessels/")).toBe(true);
     });
 

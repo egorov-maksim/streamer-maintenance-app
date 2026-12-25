@@ -45,6 +45,13 @@ export function formatOverdue(overdue) {
   return `${count} (${share})`;
 }
 
+/** Name of a noise upload in the picker, e.g. "2026-12-21 08:17 UTC — Seq 12". */
+export function formatUpload({ measuredAt, label }) {
+  const iso = typeof measuredAt === "string" ? measuredAt : "";
+  const time = iso.length >= 16 ? `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC` : "Unknown time";
+  return label ? `${time} — ${label}` : time;
+}
+
 /** Water speed at the start and end of a noise sequence, in knots with one decimal. */
 export function formatWaterSpeed(start, end) {
   const known = [start, end].filter(isNum).map((n) => Math.round(n * 10) / 10);

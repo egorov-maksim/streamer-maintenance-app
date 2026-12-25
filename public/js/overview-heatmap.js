@@ -29,12 +29,12 @@ export function rowWidths(streamers) {
 }
 
 /** Tooltip lines of one section: title, cleaning age and, when there is a reading, its RMS. */
-export function sectionTip({ streamerId, index, isTail, days, rms = null }) {
+export function sectionTip({ streamerId, index, isTail, days, rms = null, rmsDate = "" }) {
   const lines = [`Streamer ${streamerId}, ${formatSectionLabel(index, isTail ? "tail" : "active")}`];
   if (days === null) lines.push("Never cleaned");
   else if (days === 0) lines.push("Cleaned less than a day ago");
   else lines.push(`Last cleaned ${days} ${days === 1 ? "day" : "days"} ago`);
-  if (rms > 0) lines.push(`RMS noise ${rms.toFixed(2)}`);
+  if (rms > 0) lines.push(`RMS noise ${rms.toFixed(2)}${rmsDate ? ` (${rmsDate})` : ""}`);
   return lines;
 }
 
@@ -57,7 +57,7 @@ function hideTooltip() {
   if (tooltipEl) tooltipEl.classList.remove("show");
 }
 
-function showTooltip(cell, event) {
+function showTooltip(cell, event, rmsDate) {
   if (!tooltipEl) {
     tooltipEl = div("section-tooltip overview-hm-tooltip");
     document.body.append(tooltipEl);
@@ -70,6 +70,7 @@ function showTooltip(cell, event) {
     isTail: tail === "1",
     days: days === "" ? null : Number(days),
     rms: rms === "" ? null : Number(rms),
+    rmsDate,
   });
   tooltipEl.replaceChildren(div("tooltip-header", title), ...lines.map((line) => div("tooltip-row", line)));
   tooltipEl.classList.add("show");
@@ -86,11 +87,12 @@ function showTooltip(cell, event) {
  * @param {Array<{ streamerId: number, sectionLength: number, active: Array<string|null>, tail: Array<string|null> }>} streamers
  * @param {object} opts
  * @param {"age"|"noise"} opts.mode - what the colours show
- * @param {Object<number, Array<number|null>>|null} opts.sectionRms - latest RMS per streamer and active section
+ * @param {Object<number, Array<number|null>>|null} opts.sectionRms - RMS per streamer and active section
+ * @param {string} opts.rmsDate - date of that reading, shown in the tooltip
  * @param {{ ageBreaks: number[], noiseCleanPivot: number, noisyMax: number }} opts.prefs
  * @param {number} [opts.now]
  */
-export function renderOverviewHeatmap(container, streamers, { mode, sectionRms, prefs, now = Date.now() }) {
+export function renderOverviewHeatmap(container, streamers, { mode, sectionRms, rmsDate, prefs, now = Date.now() }) {
   hideTooltip();
   const grid = div("overview-hm");
   grid.setAttribute("role", "img");
@@ -119,7 +121,7 @@ export function renderOverviewHeatmap(container, streamers, { mode, sectionRms, 
   // Browsers also send these for a tap, so the tooltip works on touch screens.
   grid.addEventListener("mousemove", (e) => {
     const cell = e.target.closest(".overview-hm-cell");
-    if (cell) showTooltip(cell, e);
+    if (cell) showTooltip(cell, e, rmsDate);
     else hideTooltip();
   });
   grid.addEventListener("mouseleave", hideTooltip);

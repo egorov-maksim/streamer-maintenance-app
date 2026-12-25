@@ -4552,6 +4552,7 @@ main > section[id] {
   margin-bottom: 8px;
 }
 .overview-hm-legend .heatmap-legend-bar-wrap { flex: 1 1 240px; }
+.overview-hm-upload select { min-width: 240px; }
 .overview-hm-row { display: flex; align-items: center; gap: 8px; margin-bottom: 3px; }
 .overview-hm-label { flex: 0 0 28px; font-size: 12px; font-weight: 600; color: var(--muted); text-align: right; }
 .overview-hm-area { flex: 1; min-width: 0; }

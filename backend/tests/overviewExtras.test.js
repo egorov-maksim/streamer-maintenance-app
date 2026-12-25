@@ -205,6 +205,42 @@ describe("overview extras", () => {
     });
   });
 
+  describe("GET /api/overview/noise-sections", () => {
+    const url = (vessel, upload) => `/api/overview/noise-sections?vessel=${vessel}&upload=${upload}`;
+
+    it("returns the readings of the chosen upload of the active project", async () => {
+      const a = await createProject({ projectNumber: "A", numCables: 1, sectionsPerCable: 2 });
+      await activateProject(a);
+      await addUpload(a, "2024-03-01T00:00:00.000Z", 9);
+      await addUpload(a, "2024-03-12T00:00:00.000Z", 4);
+      const d = (await get("/api/overview?vessel=TTN", sup)).body.noise;
+      const [older, latest] = d.rmsHistory;
+      expect(older.label).toBeNull();
+      expect((await get(url("TTN", older.uploadId), sup)).body).toEqual({
+        uploadId: older.uploadId, measuredAt: "2024-03-01T00:00:00.000Z", sectionRms: { 1: [9, null] },
+      });
+      expect((await get(url("TTN", latest.uploadId), sup)).body.sectionRms).toEqual(d.latestSectionRms);
+      expect((await get(url("TTN", older.uploadId), await login("ttnadmin"))).status).toBe(403);
+    });
+
+    it("refuses bad ids and uploads of another vessel or project", async () => {
+      const a = await createProject({ projectNumber: "A" });
+      const old = await createProject({ projectNumber: "OLD" });
+      const other = await createProject({ projectNumber: "R", vesselTag: "RAM" });
+      await activateProject(a);
+      await activateProject(other);
+      const lastId = async () => (await getAsync("SELECT MAX(id) AS id FROM noise_uploads")).id;
+      await addUpload(old, "2024-03-01T00:00:00.000Z", 9);
+      expect((await get(url("TTN", await lastId()), sup)).status).toBe(404);
+      await addUpload(other, "2024-03-01T00:00:00.000Z", 9);
+      expect((await get(url("TTN", await lastId()), sup)).status).toBe(404);
+      expect((await get(url("RAM", await lastId()), sup)).status).toBe(200);
+      expect((await get(url("NOPE", 1), sup)).status).toBe(404);
+      for (const bad of ["", "abc", "1.5", "-1"]) expect((await get(url("TTN", bad), sup)).status).toBe(400);
+      expect((await get("/api/overview/noise-sections?upload=1", sup)).status).toBe(400);
+    });
+  });
+
   describe("GET /api/overview/fleet", () => {
     it("checks role and period", async () => {
       expect((await get("/api/overview/fleet", await login("ttnadmin"))).status).toBe(403);

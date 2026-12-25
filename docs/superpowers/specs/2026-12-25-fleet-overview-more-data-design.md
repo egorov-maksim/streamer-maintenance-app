@@ -12,7 +12,7 @@ A supervisor should see at a glance which vessel needs attention, then why. Toda
 4. **SCUE**: runs, average speed and its trend, runs without a finish time. Hidden if the vessel has no SCUE runs.
 5. **eBirds**: number cleaned in the period, days since the last one.
 6. **Water speed** beside each noise reading.
-7. **Section heatmap** (added at the user's request after items 1–6): days since last cleaning per section of the active project. Compact: one row per streamer, no numbers or eBird cells, same colours as the Planning page. A switch recolours it by RMS noise of the latest upload; without uploads it stays on cleaning age.
+7. **Section heatmap** (added at the user's request after items 1–6): days since last cleaning per section of the active project. Compact: one row per streamer, no numbers or eBird cells, same colours as the Planning page. A switch recolours it by RMS noise, starting with the latest upload and with a picker for earlier ones of the active project; without uploads it stays on cleaning age.
 
 ## Non-goals
 Alerts, PDF export, per-person figures, new data entry, changes to `/stats`.

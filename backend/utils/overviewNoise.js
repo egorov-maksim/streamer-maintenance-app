@@ -44,12 +44,13 @@ function previousUploadIndex(uploads, windowStart) {
  * @param {string} windowEnd ISO, exclusive
  * @returns {{ latestAvgRms: number|null, previousAvgRms: number|null, deltaPct: number|null, uploadsInWindow: number,
  *   worstStreamers: Array<{ streamerId: number, avgRms: number }>,
- *   rmsHistory: Array<{ uploadId: number, measuredAt: string, avgRms: number|null, waterSpeedStart: number|null, waterSpeedEnd: number|null }> }}
+ *   rmsHistory: Array<{ uploadId: number, label: string|null, measuredAt: string, avgRms: number|null, waterSpeedStart: number|null, waterSpeedEnd: number|null }> }}
  */
 function buildNoiseOverview(uploads, noiseRows, sectionsPerCableMap, numCables, windowStart, windowEnd) {
   const history = buildNoiseRmsHistory(uploads, noiseRows, sectionsPerCableMap, numCables);
   const rmsHistory = uploads.map((upload, i) => ({
     uploadId: upload.id,
+    label: upload.label,
     measuredAt: upload.measuredAt,
     avgRms: meanOf(history.streamers.map((s) => s.avgRms[i])),
     waterSpeedStart: upload.waterSpeedStart,

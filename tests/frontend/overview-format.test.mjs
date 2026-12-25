@@ -1,4 +1,4 @@
-import { formatDelta, deltaTone, formatKm, formatDays, formatOverdue, formatWaterSpeed } from "../../public/js/overview-format.js";
+import { formatDelta, deltaTone, formatKm, formatDays, formatOverdue, formatWaterSpeed, formatUpload } from "../../public/js/overview-format.js";
 
 describe("formatDelta", () => {
   it("shows an arrow, sign and unit", () => {
@@ -92,4 +92,10 @@ describe("formatWaterSpeed", () => {
 it("treats higher SCUE speed as good", () => {
   expect(deltaTone("scueSpeed", 5)).toBe("good");
   expect(deltaTone("scueSpeed", -5)).toBe("bad");
+});
+
+it("names a noise upload by time and label", () => {
+  expect(formatUpload({ measuredAt: "2026-12-21T08:17:38.000Z", label: "Seq 12" })).toBe("2026-12-21 08:17 UTC — Seq 12");
+  expect(formatUpload({ measuredAt: "2026-12-21T08:17:38.000Z", label: null })).toBe("2026-12-21 08:17 UTC");
+  expect(formatUpload({ measuredAt: null, label: "x" })).toBe("Unknown time — x");
 });

@@ -350,6 +350,24 @@ function createOverviewRouter(authMiddleware) {
     }
   });
 
+  // Section readings of one earlier upload, for the heatmap; the overview itself carries the latest.
+  router.get("/api/overview/noise-sections", authMiddleware, guard, async (req, res) => {
+    try {
+      const vessel = typeof req.query.vessel === "string" ? req.query.vessel.trim() : "";
+      if (!vessel) throw httpError(400, "vessel is required");
+      if (typeof req.query.upload !== "string" || !/^\d{1,15}$/.test(req.query.upload)) throw httpError(400, "upload must be an upload id");
+      const uploadId = Number(req.query.upload);
+      const project = await getActiveProjectForVessel(vessel);
+      const upload = project && (await loadUploads(project, vessel)).find((u) => u.id === uploadId);
+      if (!upload) throw httpError(404, "Noise upload not found in the vessel's active project");
+      const config = await resolveEffectiveConfig({ projectNumber: project.projectNumber, vesselTag: vessel, vesselScope: null });
+      const rows = await loadNoiseRows([upload], config);
+      res.json({ uploadId, measuredAt: upload.measuredAt, sectionRms: sectionRmsOf(uploadId, rows, config) });
+    } catch (err) {
+      handleRouteError(res, err, "Failed to load the noise upload");
+    }
+  });
+
   router.get("/api/overview", authMiddleware, guard, async (req, res) => {
     try {
       const vessel = typeof req.query.vessel === "string" ? req.query.vessel.trim() : "";

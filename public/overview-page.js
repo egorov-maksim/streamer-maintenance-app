@@ -1,6 +1,6 @@
 import { safeGet, methodLabel } from "./js/ui.js";
 import { apiCall, setUnauthorizedHandler } from "./js/api.js";
-import { formatDelta, deltaTone, formatKm, formatDays, formatOverdue, formatWaterSpeed } from "./js/overview-format.js";
+import { formatDelta, deltaTone, formatKm, formatDays, formatOverdue, formatWaterSpeed, formatUpload } from "./js/overview-format.js";
 import {
   loadSession,
   validateSession,
@@ -37,6 +37,8 @@ const NO_CHART_LIB_MSG = "Charts are unavailable (chart library not loaded).";
 let vessels = [];
 let selection = { vessel: null, days: 30, heatmap: "age" };
 let shownData = null; // overview on screen, so the heatmap can be recoloured without a request
+let heatmapNoise = null; // noise upload on the heatmap: { uploadId, measuredAt, sectionRms }
+let uploadSeq = 0;
 let requestSeq = 0;
 let fleetSeq = 0;
 let listenersBound = false;
@@ -167,6 +169,7 @@ function hideError(id = "overview-error") {
 /* ---------- states ---------- */
 
 function renderLoading() {
+  uploadSeq++; // a noise upload still loading belongs to the overview being replaced
   destroyCharts();
   clear(safeGet("overview-kpis"));
   for (const id of ["overview-overdue", "overview-methods", "overview-ebirds", "overview-scue-kpis", "overview-noise-readings"]) {
@@ -347,7 +350,8 @@ function renderHeatmap(data) {
   setMsg("overview-heatmap-msg", streamers ? null : "No active project — the heatmap needs one");
   body.classList.toggle("hidden", !streamers);
   if (!streamers) return;
-  const sectionRms = data.noise ? data.noise.latestSectionRms : null;
+  const sectionRms = heatmapNoise ? heatmapNoise.sectionRms : null;
+  const rmsDate = heatmapNoise ? dateLabel(heatmapNoise.measuredAt) : "";
   // A vessel without noise uploads falls back to age; the choice is kept for the next vessel.
   const mode = selection.heatmap === "noise" && sectionRms ? "noise" : "age";
   const noisy = mode === "noise";
@@ -357,8 +361,9 @@ function renderHeatmap(data) {
     btn.setAttribute("aria-pressed", String(m === mode));
   }
   safeGet("overview-hm-noise").disabled = !sectionRms;
+  safeGet("overview-hm-upload-row").classList.toggle("hidden", !noisy);
   const what = noisy
-    ? `RMS noise of the latest reading (${dateLabel(data.freshness.lastNoiseUploadAt)})`
+    ? `RMS noise measured on ${rmsDate}`
     : `Days since the last cleaning${sectionRms ? "" : ` (${NO_NOISE_MSG.toLowerCase()})`}`;
   safeGet("overview-hm-desc").textContent =
     `${what}, from the first section (left) to the tail (right). Point at or tap a section for details.`;
@@ -367,7 +372,43 @@ function renderHeatmap(data) {
   const prefs = loadHeatmapLegendPrefs();
   safeGet("overview-hm-bar").style.background = noisy ? noiseLegendGradient(prefs) : scrapingAgeLegendGradient(prefs);
   (noisy ? renderNoiseTicks : renderAgeTicks)(safeGet("overview-hm-ticks"), prefs);
-  renderOverviewHeatmap(box, streamers, { mode, sectionRms, prefs });
+  renderOverviewHeatmap(box, streamers, { mode, sectionRms, rmsDate, prefs });
+}
+
+/** Starts a newly loaded vessel on its latest noise upload and lists its uploads, newest first. */
+function resetHeatmapNoise(data) {
+  uploadSeq++;
+  setMsg("overview-hm-upload-msg", null);
+  const uploads = data.noise ? [...data.noise.rmsHistory].reverse() : [];
+  heatmapNoise = uploads.length > 0 ? { ...uploads[0], sectionRms: data.noise.latestSectionRms } : null;
+  const select = safeGet("overview-hm-upload");
+  if (!select) return;
+  select.replaceChildren(
+    ...uploads.map((u, i) => {
+      const opt = el("option", "", formatUpload(u) + (i === 0 ? " (latest)" : ""));
+      opt.value = String(u.uploadId);
+      return opt;
+    })
+  );
+}
+
+/** Loads the picked upload; on failure the heatmap and the picker stay on the one shown. */
+async function pickNoiseUpload(uploadId) {
+  const mySeq = ++uploadSeq;
+  setMsg("overview-hm-upload-msg", "Loading…");
+  try {
+    const picked = await apiCall(
+      `/api/overview/noise-sections?vessel=${encodeURIComponent(shownData.vessel)}&upload=${encodeURIComponent(uploadId)}`
+    );
+    if (mySeq !== uploadSeq) return;
+    heatmapNoise = picked;
+    setMsg("overview-hm-upload-msg", null);
+    renderHeatmap(shownData);
+  } catch (err) {
+    if (mySeq !== uploadSeq) return;
+    safeGet("overview-hm-upload").value = String(heatmapNoise.uploadId);
+    setMsg("overview-hm-upload-msg", `Could not load that noise upload: ${err && err.message ? err.message : "unknown error"}`);
+  }
 }
 
 function renderCleaning(data) {
@@ -732,6 +773,7 @@ async function loadOverview() {
     const data = await apiCall(`/api/overview?${qs}`);
     if (mySeq !== requestSeq) return;
     shownData = data;
+    resetHeatmapNoise(data);
     renderContext(data);
     renderKpis(data);
     // Each section renders on its own so one failing block cannot blank the rest.
@@ -777,6 +819,8 @@ function bindControls() {
       selectVessel(vesselSel.value, false);
     });
   }
+  const uploadSel = safeGet("overview-hm-upload");
+  if (uploadSel) uploadSel.addEventListener("change", () => pickNoiseUpload(uploadSel.value));
   for (const mode of ["age", "noise"]) {
     safeGet(`overview-hm-${mode}`)?.addEventListener("click", () => {
       selection.heatmap = mode;

@@ -28,6 +28,7 @@ it("describes a section", () => {
 it("adds the RMS to the description only when there is a reading", () => {
   const base = { streamerId: 1, index: 0, isTail: false, days: 2 };
   expect(sectionTip({ ...base, rms: 4.256 })[2]).toBe("RMS noise 4.26");
+  expect(sectionTip({ ...base, rms: 4.256, rmsDate: "2024-03-12" })[2]).toBe("RMS noise 4.26 (2024-03-12)");
   expect(sectionTip({ ...base, rms: null })).toHaveLength(2);
   expect(sectionTip({ ...base, rms: 0 })).toHaveLength(2);
 });
