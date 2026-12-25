@@ -5,7 +5,7 @@ const { getAsync, getAllCamelized } = require("../db");
 const { getActiveProjectForVessel } = require("../activeProject");
 const { requireRole, ROLES } = require("../middleware/auth");
 const { resolveEffectiveConfig } = require("../utils/effectiveConfig");
-const { summarizeSectionCoverage } = require("../utils/cleanedSections");
+const { buildLastCleanedMap, summarizeSectionCoverage } = require("../utils/cleanedSections");
 const { parseDays, buildPeriods, kpi, deltaPoints, fillDailyKm } = require("../utils/overviewPeriods");
 const { previousUploadIndex, buildNoiseOverview, buildEfficiencyPairs } = require("../utils/overviewNoise");
 const { MEASURED_AT_SQL, withMeasuredAt, assessCleaningPeriod, toIsoUtc } = require("../utils/noiseUploadTime");
@@ -63,6 +63,20 @@ async function lastCleanedAt(table, vessel) {
   return row ? row.cleanedAt : null;
 }
 
+/** Section heatmap of the active project: per streamer, when each section was last cleaned. */
+function buildHeatmap(events, config) {
+  const lastCleaned = buildLastCleanedMap(events, config);
+  return Object.entries(lastCleaned).map(([id, sections]) => {
+    const activeSections = config.sectionsPerCableMap[id] ?? config.sectionsPerCable;
+    return {
+      streamerId: Number(id),
+      sectionLength: config.streamerGeometry[id].sectionLength,
+      active: sections.slice(0, activeSections),
+      tail: sections.slice(activeSections),
+    };
+  });
+}
+
 /** Cable geometry, coverage and overdue figures of the vessel's active project. */
 async function loadCoverage(project, vessel, start, now) {
   const config = await resolveEffectiveConfig({
@@ -72,13 +86,14 @@ async function loadCoverage(project, vessel, start, now) {
   });
   const events = await getAllCamelized(
     `SELECT streamer_id, section_index_start, section_index_end, section_type, cleaned_at
-       FROM cleaning_events WHERE project_number = ?`,
+       FROM cleaning_events WHERE project_number = ? ORDER BY datetime(cleaned_at) DESC`,
     [project.projectNumber]
   );
   const thresholdDays = project.suggestedCleaningThresholdDays ?? DEFAULT_THRESHOLD_DAYS;
   const s = summarizeSectionCoverage(events, config, { windowStart: start, now: now.toISOString(), thresholdDays });
   return {
     config,
+    events,
     summary: s,
     coverage: {
       pct: s.coveragePct,
@@ -361,6 +376,7 @@ function createOverviewRouter(authMiddleware) {
 
       let coverage = null;
       let overdueSections = null;
+      let heatmap = null;
       let noise = null;
       let efficiency = {
         status: "no_active_project",
@@ -375,6 +391,7 @@ function createOverviewRouter(authMiddleware) {
         const loaded = await loadCoverage(project, vessel, start, now);
         const { config, summary } = loaded;
         coverage = loaded.coverage;
+        heatmap = buildHeatmap(loaded.events, config);
         overdueSections = {
           ...loaded.overdueSections,
           neverCleaned: summary.neverCleanedSections,
@@ -413,6 +430,7 @@ function createOverviewRouter(authMiddleware) {
           overdueSections,
           dailyDistanceKm: fillDailyKm(daily, start, end),
           methods,
+          heatmap,
         },
         scue,
         ebirds,

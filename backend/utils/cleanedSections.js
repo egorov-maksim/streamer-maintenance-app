@@ -37,6 +37,32 @@ function collectCleanedSections(events, config) {
 }
 
 /**
+ * When each section was last cleaned, per streamer: active sections first, then the 5 tail
+ * sections (none when a rope is used for the tail). null = never cleaned.
+ * @param {Array<{streamerId: number, sectionIndexStart: number, sectionIndexEnd: number, sectionType: string, cleanedAt: string}>} events newest first
+ * @param {{ numCables: number, sectionsPerCable: number, sectionsPerCableMap: Object<number,number>, useRopeForTail: boolean }} config
+ * @returns {Object<number, Array<string|null>>} streamer number -> cleanedAt per section
+ */
+function buildLastCleanedMap(events, config) {
+  const tailSections = config.useRopeForTail ? 0 : 5;
+  const activeCount = (streamerId) => config.sectionsPerCableMap[streamerId] ?? config.sectionsPerCable;
+  const map = {};
+  for (let streamerId = 1; streamerId <= config.numCables; streamerId++) {
+    map[streamerId] = Array(activeCount(streamerId) + tailSections).fill(null);
+  }
+  for (const e of events) {
+    const arr = map[e.streamerId];
+    if (!arr) continue;
+    const base = e.sectionType === "tail" ? activeCount(e.streamerId) : 0;
+    for (let s = e.sectionIndexStart; s <= e.sectionIndexEnd; s++) {
+      const idx = base + s;
+      if (idx < arr.length && !arr[idx]) arr[idx] = e.cleanedAt;
+    }
+  }
+  return map;
+}
+
+/**
  * Section coverage of a set of cleaning events, matching the stats page:
  * (active + tail sections cleaned) / (active + tail sections available).
  * Indices outside a streamer's section count are ignored, as in /api/last-cleaned.
@@ -112,4 +138,4 @@ function summarizeSectionCoverage(events, config, { windowStart, now, thresholdD
   };
 }
 
-module.exports = { collectCleanedSections, summarizeSectionCoverage };
+module.exports = { collectCleanedSections, buildLastCleanedMap, summarizeSectionCoverage };

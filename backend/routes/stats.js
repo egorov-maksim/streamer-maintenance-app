@@ -3,7 +3,7 @@ const express = require("express");
 const { getAsync, getAllCamelized, getOneCamelized } = require("../db");
 const { loadConfig } = require("../config");
 const { resolveEffectiveConfig, buildSectionsPerCableMap } = require("../utils/effectiveConfig");
-const { collectCleanedSections } = require("../utils/cleanedSections");
+const { collectCleanedSections, buildLastCleanedMap } = require("../utils/cleanedSections");
 const { toInt, isSafeText } = require("../utils/validation");
 const { sendError, httpError, handleRouteError } = require("../utils/errors");
 const { buildEventsWhereClause } = require("../utils/queryHelpers");
@@ -158,9 +158,6 @@ function createStatsRouter(authMiddleware) {
       const { project } = req.query;
       const excludeMethods = parseExcludeMethods(req.query.excludeMethods);
       const config = await getEffectiveConfig(req);
-      const cableCount = config.numCables;
-      const tailSections = config.useRopeForTail ? 0 : 5;
-      const sectionsPerCableMap = config.sectionsPerCableMap;
 
       let sql = `SELECT streamer_id, section_index_start, section_index_end, section_type, cleaned_at FROM cleaning_events`;
       const params = [];
@@ -183,23 +180,7 @@ function createStatsRouter(authMiddleware) {
       sql += " ORDER BY datetime(cleaned_at) DESC";
       const rows = await getAllCamelized(sql, params);
 
-      const map = {};
-      for (let streamerId = 1; streamerId <= cableCount; streamerId++) {
-        const effectiveSections = sectionsPerCableMap[streamerId] ?? config.sectionsPerCable;
-        map[streamerId] = Array(effectiveSections + tailSections).fill(null);
-      }
-      for (const r of rows) {
-        const arr = map[r.streamerId];
-        if (!arr) continue;
-        const effectiveSections = sectionsPerCableMap[r.streamerId] ?? config.sectionsPerCable;
-        const base = r.sectionType === "tail" ? effectiveSections : 0;
-        const totalSections = effectiveSections + tailSections;
-        for (let s = r.sectionIndexStart; s <= r.sectionIndexEnd; s++) {
-          const idx = base + s;
-          if (idx < totalSections && !arr[idx]) arr[idx] = r.cleanedAt;
-        }
-      }
-      res.json({ lastCleaned: map });
+      res.json({ lastCleaned: buildLastCleanedMap(rows, config) });
     } catch (err) {
       handleRouteError(res, err, "Failed to compute last-cleaned");
     }

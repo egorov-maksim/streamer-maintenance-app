@@ -12,6 +12,8 @@ import {
   setupPasswordToggle,
   setOnShowAppCallback,
 } from "./js/auth.js";
+import { loadHeatmapLegendPrefs, renderAgeTicks, scrapingAgeLegendGradient } from "./js/heatmap-legend.js";
+import { renderOverviewHeatmap } from "./js/overview-heatmap.js";
 import { startVersionCheck } from "./js/version-check.js";
 
 const STORAGE_KEY = "overview.selection";
@@ -164,6 +166,8 @@ function renderLoading() {
     clear(safeGet(id));
   }
   safeGet("overview-scue")?.classList.add("hidden");
+  safeGet("overview-heatmap-body")?.classList.add("hidden");
+  clear(safeGet("overview-heatmap"));
   const title = safeGet("overview-detail-title");
   if (title) title.textContent = selection.vessel || "";
   clear(safeGet("overview-worst-streamers"));
@@ -171,7 +175,7 @@ function renderLoading() {
   for (const id of ["overview-daily-distance-chart", "overview-rms-chart", "overview-efficiency-chart"]) {
     showChart(id, false);
   }
-  for (const id of ["overview-cleaning-msg", "overview-noise-msg", "overview-efficiency-msg"]) {
+  for (const id of ["overview-heatmap-msg", "overview-cleaning-msg", "overview-noise-msg", "overview-efficiency-msg"]) {
     setMsg(id, "Loading…");
   }
   const ctx = safeGet("overview-context");
@@ -327,6 +331,22 @@ function tryChart(key, canvasId, config) {
 }
 
 /* ---------- sections ---------- */
+
+function renderHeatmap(data) {
+  const streamers = data.cleaning && data.cleaning.heatmap;
+  const body = safeGet("overview-heatmap-body");
+  const box = safeGet("overview-heatmap");
+  if (!body || !box) return;
+  setMsg("overview-heatmap-msg", streamers ? null : "No active project — the heatmap needs one");
+  body.classList.toggle("hidden", !streamers);
+  if (!streamers) return;
+  const prefs = loadHeatmapLegendPrefs();
+  const bar = safeGet("overview-hm-bar");
+  const ticks = safeGet("overview-hm-ticks");
+  if (bar) bar.style.background = scrapingAgeLegendGradient(prefs);
+  if (ticks) renderAgeTicks(ticks, prefs);
+  renderOverviewHeatmap(box, streamers, prefs);
+}
 
 function renderCleaning(data) {
   const c = data.cleaning || {};
@@ -692,7 +712,7 @@ async function loadOverview() {
     renderContext(data);
     renderKpis(data);
     // Each section renders on its own so one failing block cannot blank the rest.
-    for (const render of [renderCleaning, renderScue, renderNoise, renderEfficiency]) {
+    for (const render of [renderHeatmap, renderCleaning, renderScue, renderNoise, renderEfficiency]) {
       try {
         render(data);
       } catch (err) {
@@ -704,7 +724,7 @@ async function loadOverview() {
     if (err && err.message === "Session expired") return; // unauthorized handler returns to login
     const ctx = safeGet("overview-context");
     if (ctx) ctx.textContent = "";
-    for (const id of ["overview-cleaning-msg", "overview-noise-msg", "overview-efficiency-msg"]) setMsg(id, null);
+    for (const id of ["overview-heatmap-msg", "overview-cleaning-msg", "overview-noise-msg", "overview-efficiency-msg"]) setMsg(id, null);
     showError(`Could not load the overview: ${err && err.message ? err.message : "unknown error"}`, loadOverview);
   }
 }

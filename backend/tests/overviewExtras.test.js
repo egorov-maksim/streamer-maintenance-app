@@ -151,6 +151,29 @@ describe("overview extras", () => {
       });
     });
 
+    it("heatmap matches the last-cleaned data of the other heatmaps", async () => {
+      const a = await createProject({ projectNumber: "A", numCables: 2, sectionsPerCable: 6, useRopeForTail: 0 });
+      const b = await createProject({ projectNumber: "B" });
+      const gs2 = await createStreamerType(a, { name: "GS2", sectionLength: 100, moduleFrequency: 3, channelsPerSection: 8, color: "#112233" });
+      await setDeployment(a, 2, { streamerTypeId: gs2.id, sectionsPerCable: 4 });
+      expect((await load()).cleaning.heatmap).toBeNull(); // no active project
+      await activateProject(a);
+      await addEvent(a, { start: 0, end: 2, at: "2024-03-10T10:00:00.000Z" });
+      await addEvent(a, { start: 2, end: 3, at: "2024-03-01T10:00:00.000Z" }); // older: section 2 keeps the newer date
+      await addEvent(a, { streamer: 2, start: 1, end: 9, at: "2024-03-05T10:00:00.000Z" }); // past the end
+      await addEvent(a, { streamer: 2, start: 4, end: 4, type: "tail", at: "2024-03-06T10:00:00.000Z" });
+      await addEvent(b, { start: 5, end: 5, at: "2024-03-14T10:00:00.000Z" });
+      const { heatmap } = (await load()).cleaning;
+      const [n, o] = ["2024-03-10T10:00:00.000Z", "2024-03-01T10:00:00.000Z"];
+      expect(heatmap[0]).toEqual({
+        streamerId: 1, sectionLength: 75, active: [n, n, n, o, null, null], tail: [null, null, null, null, null],
+      });
+      expect(heatmap[1]).toMatchObject({ streamerId: 2, sectionLength: 100 });
+      expect(heatmap[1].active).toHaveLength(4);
+      const { lastCleaned } = (await get("/api/last-cleaned?project=A", await login("grand"))).body;
+      for (const s of heatmap) expect([...s.active, ...s.tail]).toEqual(lastCleaned[s.streamerId]);
+    });
+
     it("returns water speed with each noise reading", async () => {
       const a = await createProject({ projectNumber: "A", numCables: 1, sectionsPerCable: 3 });
       await activateProject(a);
