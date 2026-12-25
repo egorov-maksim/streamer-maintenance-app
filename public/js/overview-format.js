@@ -1,6 +1,6 @@
 /** Pure formatting helpers for the fleet overview page. */
 
-const HIGHER_IS_GOOD = new Set(["coverage", "distance", "improvement", "events"]);
+const HIGHER_IS_GOOD = new Set(["coverage", "distance", "improvement", "events", "scueSpeed"]);
 const HIGHER_IS_BAD = new Set(["noise", "overdue", "daysSinceCleaning"]);
 
 const isNum = (n) => typeof n === "number" && Number.isFinite(n);
@@ -31,4 +31,23 @@ export function formatKm(n) {
 export function formatDays(n) {
   if (!isNum(n)) return "no data";
   return n === 0 ? "today" : `${n} d`;
+}
+
+/** Overdue count with its share of active sections, e.g. "212 (17%)". */
+export function formatOverdue(overdue) {
+  if (!overdue || !isNum(overdue.count)) return "—";
+  const { count, totalActiveSections: total } = overdue;
+  if (!isNum(total) || total <= 0) return String(count);
+  const pct = Math.round((count / total) * 100);
+  let share = `${pct}%`;
+  if (pct === 0 && count > 0) share = "<1%";
+  else if (pct === 100 && count < total) share = ">99%";
+  return `${count} (${share})`;
+}
+
+/** Water speed at the start and end of a noise sequence, in knots with one decimal. */
+export function formatWaterSpeed(start, end) {
+  const known = [start, end].filter(isNum).map((n) => Math.round(n * 10) / 10);
+  if (known.length === 0) return "—";
+  return known.length === 2 && known[0] !== known[1] ? `${known[0]} → ${known[1]} kts` : `${known[0]} kts`;
 }

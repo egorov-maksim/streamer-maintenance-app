@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### New features
+- Fleet overview: a table of all vessels, most overdue first, with each vessel's details one click away. The vessel details now also show overdue sections split into never cleaned and past the limit, the streamers with the most overdue sections, distance per cleaning method, SCUE runs and speed, eBird cleanings, and the water speed of each noise reading.
 - A "new version available" banner with a Reload button appears when the app is updated while a page is open, and the app files are now sent with `Cache-Control: no-cache` so browsers and proxies always revalidate them.
 - Streamer types per project (for example GS1 and GS2), each with a section length, eBird spacing, first eBird after section, channels per section and a colour. Types start empty and a streamer without a type uses the project settings, so existing projects are unchanged.
 - Per-streamer type assignment and an optional per-streamer front eBird override (Project default / Yes / No) in the streamer configuration.

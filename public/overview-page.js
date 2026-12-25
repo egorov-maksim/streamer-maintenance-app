@@ -1,6 +1,6 @@
-import { safeGet } from "./js/ui.js";
+import { safeGet, methodLabel } from "./js/ui.js";
 import { apiCall, setUnauthorizedHandler } from "./js/api.js";
-import { formatDelta, deltaTone, formatKm, formatDays } from "./js/overview-format.js";
+import { formatDelta, deltaTone, formatKm, formatDays, formatOverdue, formatWaterSpeed } from "./js/overview-format.js";
 import {
   loadSession,
   validateSession,
@@ -22,11 +22,14 @@ const NO_PROJECT_MSG = "No active project — coverage, noise and efficiency nee
 const NO_CLEANING_MSG = "No cleaning in this period";
 const NO_NOISE_MSG = "No noise uploads yet";
 const NO_PAIRED_MSG = "No paired noise readings for the cleaned sections";
+const NO_SCUE_MSG = "No SCUE runs in this period";
+const MAX_READINGS = 5;
 const NO_CHART_LIB_MSG = "Charts are unavailable (chart library not loaded).";
 
 let vessels = [];
 let selection = { vessel: null, days: 30 };
 let requestSeq = 0;
+let fleetSeq = 0;
 let listenersBound = false;
 const charts = { daily: null, rms: null, efficiency: null };
 
@@ -105,10 +108,36 @@ function ago(n) {
   return n === 0 ? "today" : `${formatDays(n)} ago`;
 }
 
+/** Captioned table from header labels and rows of cell texts. */
+function simpleTable(caption, headers, rows) {
+  const wrap = el("div");
+  wrap.append(el("h3", "overview-subtitle", caption));
+  const scroll = el("div", "overview-table-scroll");
+  const table = el("table", "overview-table overview-table-compact");
+  const headRow = el("tr");
+  for (const h of headers) {
+    const th = el("th", "", h);
+    th.scope = "col";
+    headRow.append(th);
+  }
+  const head = el("thead");
+  head.append(headRow);
+  const body = el("tbody");
+  for (const cells of rows) {
+    const tr = el("tr");
+    for (const text of cells) tr.append(el("td", "", text));
+    body.append(tr);
+  }
+  table.append(head, body);
+  scroll.append(table);
+  wrap.append(scroll);
+  return wrap;
+}
+
 /* ---------- inline error with retry ---------- */
 
-function showError(message, onRetry) {
-  const box = safeGet("overview-error");
+function showError(message, onRetry, id = "overview-error") {
+  const box = safeGet(id);
   if (!box) return;
   clear(box);
   box.append(el("span", "overview-error-text", message));
@@ -119,8 +148,8 @@ function showError(message, onRetry) {
   box.classList.remove("hidden");
 }
 
-function hideError() {
-  const box = safeGet("overview-error");
+function hideError(id = "overview-error") {
+  const box = safeGet(id);
   if (!box) return;
   clear(box);
   box.classList.add("hidden");
@@ -131,7 +160,12 @@ function hideError() {
 function renderLoading() {
   destroyCharts();
   clear(safeGet("overview-kpis"));
-  clear(safeGet("overview-overdue"));
+  for (const id of ["overview-overdue", "overview-methods", "overview-ebirds", "overview-scue-kpis", "overview-noise-readings"]) {
+    clear(safeGet(id));
+  }
+  safeGet("overview-scue")?.classList.add("hidden");
+  const title = safeGet("overview-detail-title");
+  if (title) title.textContent = selection.vessel || "";
   clear(safeGet("overview-worst-streamers"));
   clear(safeGet("overview-efficiency-stats"));
   for (const id of ["overview-daily-distance-chart", "overview-rms-chart", "overview-efficiency-chart"]) {
@@ -186,6 +220,17 @@ function renderKpis(data) {
           sub: `${cov.cleanedSections ?? DASH} / ${cov.totalSections ?? DASH} sections`,
         })
       : kpiTile({ title: "Coverage", value: DASH, sub: "No active project" })
+  );
+
+  const od = c.overdueSections;
+  tiles.push(
+    od
+      ? kpiTile({
+          title: "Overdue sections",
+          value: formatOverdue(od),
+          sub: `${od.neverCleaned} never cleaned · ${od.pastThreshold} over ${od.thresholdDays} days ago`,
+        })
+      : kpiTile({ title: "Overdue sections", value: DASH, sub: "No active project" })
   );
 
   const dist = c.distanceKm || {};
@@ -311,6 +356,8 @@ function renderCleaning(data) {
   const box = safeGet("overview-overdue");
   clear(box);
   if (!box) return;
+  const days = data.freshness ? data.freshness.daysSinceLastCleaning : null;
+  box.append(el("p", "overview-fact", `Days since last cleaning: ${formatDays(days)}`));
   const od = c.overdueSections;
   if (od) {
     const line = el(
@@ -319,17 +366,88 @@ function renderCleaning(data) {
       `${od.count} sections not cleaned in the last ${od.thresholdDays} days, of ${od.totalActiveSections}`
     );
     box.append(line);
+    const worst = od.worstStreamers || [];
+    if (worst.length > 0) {
+      box.append(
+        simpleTable(
+          "Streamers with the most overdue sections",
+          ["Streamer", "Overdue", "Never cleaned", `Over ${od.thresholdDays} days ago`],
+          worst.map((s) => [
+            String(s.streamerId),
+            `${s.overdue} of ${s.totalSections}`,
+            String(s.neverCleaned),
+            String(s.overdue - s.neverCleaned),
+          ])
+        )
+      );
+    }
   } else {
     box.append(el("p", "overview-fact overview-muted", `Overdue sections: ${NO_PROJECT_MSG}`));
   }
-  const days = data.freshness ? data.freshness.daysSinceLastCleaning : null;
-  box.append(el("p", "overview-fact", `Days since last cleaning: ${formatDays(days)}`));
+
+  const methodsBox = safeGet("overview-methods");
+  clear(methodsBox);
+  const methods = Array.isArray(c.methods) ? c.methods : [];
+  if (methodsBox && methods.length > 0) {
+    methodsBox.append(
+      simpleTable(
+        "Distance by cleaning method",
+        ["Method", "Distance", "Cleanings"],
+        methods.map((m) => [methodLabel(m.method), `${formatKm(m.km)} km`, String(m.events)])
+      )
+    );
+  }
+
+  const ebBox = safeGet("overview-ebirds");
+  clear(ebBox);
+  const eb = data.ebirds;
+  if (ebBox && eb) {
+    ebBox.append(el("h3", "overview-subtitle", "eBirds"));
+    const { value, previous } = eb.cleaned;
+    ebBox.append(el("p", "overview-fact", `${value} cleaned in this period (previous: ${previous})`));
+    ebBox.append(el("p", "overview-fact", `Last eBird cleaning: ${ago(eb.daysSinceLast)}`));
+  }
+}
+
+function renderScue(data) {
+  const section = safeGet("overview-scue");
+  const box = safeGet("overview-scue-kpis");
+  if (!section || !box) return;
+  clear(box);
+  const scue = data.scue;
+  section.classList.toggle("hidden", !scue);
+  if (!scue) return;
+  const { runs, avgSpeedMPerMin: speed, runsMissingFinish } = scue;
+  setMsg("overview-scue-msg", runs.value === 0 ? NO_SCUE_MSG : null);
+  box.append(
+    kpiTile({
+      title: "Runs",
+      value: String(runs.value),
+      deltaText: formatDelta(runs.deltaPct, "pct"),
+      tone: deltaTone("events", runs.deltaPct),
+      sub: `previous: ${runs.previous}`,
+    }),
+    kpiTile({
+      title: "Average speed",
+      value: isNum(speed.value) ? `${speed.value} m/min` : DASH,
+      deltaText: formatDelta(speed.deltaPct, "pct"),
+      tone: deltaTone("scueSpeed", speed.deltaPct),
+      sub: isNum(speed.previous) ? `previous: ${speed.previous} m/min` : "",
+    }),
+    kpiTile({
+      title: "Runs without a finish time",
+      value: String(runsMissingFinish),
+      sub: runsMissingFinish > 0 ? "not counted in the speed" : "",
+    })
+  );
 }
 
 function renderNoise(data) {
   const noise = data.noise;
   const list = safeGet("overview-worst-streamers");
+  const readings = safeGet("overview-noise-readings");
   clear(list);
+  clear(readings);
   setMsg("overview-noise-msg", null);
   showChart("overview-rms-chart", false);
 
@@ -357,9 +475,37 @@ function renderNoise(data) {
         },
       ],
     },
-    options: baseOptions("RMS"),
+    options: (() => {
+      const o = baseOptions("RMS");
+      o.plugins.tooltip = {
+        callbacks: {
+          afterLabel: (ctx) => {
+            const h = history[ctx.dataIndex];
+            return `Water speed: ${formatWaterSpeed(h.waterSpeedStart, h.waterSpeedEnd)}`;
+          },
+        },
+      };
+      return o;
+    })(),
   });
   if (!ok) setMsg("overview-noise-msg", NO_CHART_LIB_MSG);
+
+  if (readings) {
+    readings.append(
+      simpleTable(
+        "Latest noise readings",
+        ["Date", "Mean RMS", "Water speed"],
+        history
+          .slice(-MAX_READINGS)
+          .reverse()
+          .map((h) => [
+            dateLabel(h.measuredAt),
+            isNum(h.avgRms) ? String(h.avgRms) : DASH,
+            formatWaterSpeed(h.waterSpeedStart, h.waterSpeedEnd),
+          ])
+      )
+    );
+  }
 
   const worst = (noise.worstStreamers || []).slice(0, 5);
   if (list && worst.length > 0) {
@@ -440,6 +586,98 @@ function renderEfficiency(data) {
   setMsg("overview-efficiency-msg", message);
 }
 
+/* ---------- fleet table ---------- */
+
+const FLEET_HEADERS = ["Vessel", "Project", "Coverage", "Overdue", "Last clean", "Distance", "Avg noise", "Last noise upload"];
+
+function fleetCell(text, deltaText, tone) {
+  const td = el("td", "", text);
+  if (deltaText && deltaText !== DASH) td.append(" ", el("span", `overview-delta overview-delta-${tone}`, deltaText));
+  return td;
+}
+
+function fleetRow(v) {
+  const tr = el("tr");
+  tr.dataset.vessel = v.vessel;
+  const btn = el("button", "overview-vessel-btn", v.vessel);
+  btn.type = "button";
+  const first = el("td");
+  first.append(btn);
+  tr.append(first);
+  // The button's own click bubbles here, so keyboard and mouse share one handler.
+  tr.addEventListener("click", () => selectVessel(v.vessel, true));
+
+  const { coverage: cov, noise, distanceKm: dist } = v;
+  const hasNoise = noise && isNum(noise.latestAvgRms);
+  tr.append(
+    el("td", v.project ? "" : "overview-muted", v.project ? v.project.projectNumber : "No active project"),
+    cov ? fleetCell(`${cov.pct}%`, formatDelta(cov.deltaPoints, "pts"), deltaTone("coverage", cov.deltaPoints)) : fleetCell(DASH),
+    fleetCell(formatOverdue(v.overdueSections)),
+    fleetCell(ago(v.daysSinceLastCleaning)),
+    fleetCell(`${formatKm(dist.value)} km`, formatDelta(dist.deltaPct, "pct"), deltaTone("distance", dist.deltaPct)),
+    hasNoise
+      ? fleetCell(String(noise.latestAvgRms), formatDelta(noise.deltaPct, "pct"), deltaTone("noise", noise.deltaPct))
+      : fleetCell(DASH),
+    fleetCell(isNum(v.daysSinceLastNoiseUpload) ? ago(v.daysSinceLastNoiseUpload) : DASH)
+  );
+  return tr;
+}
+
+function markSelectedVessel() {
+  for (const tr of document.querySelectorAll("#overview-fleet-table tbody tr")) {
+    const on = tr.dataset.vessel === selection.vessel;
+    tr.classList.toggle("is-selected", on);
+    tr.querySelector("button").setAttribute("aria-pressed", String(on));
+  }
+}
+
+async function loadFleet() {
+  const mySeq = ++fleetSeq;
+  const box = safeGet("overview-fleet-table");
+  if (!box) return;
+  hideError("overview-fleet-error");
+  clear(box);
+  setMsg("overview-fleet-msg", "Loading…");
+  try {
+    const data = await apiCall(`/api/overview/fleet?days=${selection.days}`);
+    if (mySeq !== fleetSeq) return;
+    const table = el("table", "overview-table overview-fleet-table");
+    const headRow = el("tr");
+    for (const h of FLEET_HEADERS) {
+      const th = el("th", "", h);
+      th.scope = "col";
+      headRow.append(th);
+    }
+    const head = el("thead");
+    head.append(headRow);
+    const body = el("tbody");
+    body.append(...data.vessels.map(fleetRow));
+    table.append(head, body);
+    const scroll = el("div", "overview-table-scroll");
+    scroll.append(table);
+    box.append(scroll);
+    setMsg("overview-fleet-msg", null);
+    markSelectedVessel();
+  } catch (err) {
+    if (mySeq !== fleetSeq) return;
+    setMsg("overview-fleet-msg", null);
+    if (err && err.message === "Session expired") return;
+    showError(`Could not load the fleet: ${err && err.message ? err.message : "unknown error"}`, loadFleet, "overview-fleet-error");
+  }
+}
+
+/** Shows a vessel's detail; with scroll, brings it into view (used by the fleet table). */
+async function selectVessel(vessel, scroll) {
+  selection.vessel = vessel;
+  storeSelection();
+  const select = safeGet("overview-vessel");
+  if (select) select.value = vessel;
+  markSelectedVessel();
+  await loadOverview();
+  // Only after rendering: while loading, the page is too short to scroll that far.
+  if (scroll && selection.vessel === vessel) safeGet("overview-detail")?.scrollIntoView({ block: "start" });
+}
+
 /* ---------- loading ---------- */
 
 async function loadOverview() {
@@ -454,7 +692,7 @@ async function loadOverview() {
     renderContext(data);
     renderKpis(data);
     // Each section renders on its own so one failing block cannot blank the rest.
-    for (const render of [renderCleaning, renderNoise, renderEfficiency]) {
+    for (const render of [renderCleaning, renderScue, renderNoise, renderEfficiency]) {
       try {
         render(data);
       } catch (err) {
@@ -493,15 +731,14 @@ function bindControls() {
   const daysSel = safeGet("overview-days");
   if (vesselSel) {
     vesselSel.addEventListener("change", () => {
-      selection.vessel = vesselSel.value;
-      storeSelection();
-      loadOverview();
+      selectVessel(vesselSel.value, false);
     });
   }
   if (daysSel) {
     daysSel.addEventListener("change", () => {
       selection.days = ALLOWED_DAYS.includes(Number(daysSel.value)) ? Number(daysSel.value) : 30;
       storeSelection();
+      loadFleet();
       loadOverview();
     });
   }
@@ -526,13 +763,14 @@ async function initOverviewApp() {
   }
   selection = resolveSelection(readStoredSelection());
   fillVesselPicker();
-  await loadOverview();
+  await Promise.all([loadFleet(), loadOverview()]);
 }
 
 async function init() {
   // A 401 from any request drops back to the login screen (same as the main app).
   setUnauthorizedHandler(() => {
     requestSeq++;
+    fleetSeq++;
     clearSession();
     showLogin();
   });

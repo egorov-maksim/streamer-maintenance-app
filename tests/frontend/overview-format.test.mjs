@@ -1,4 +1,4 @@
-import { formatDelta, deltaTone, formatKm, formatDays } from "../../public/js/overview-format.js";
+import { formatDelta, deltaTone, formatKm, formatDays, formatOverdue, formatWaterSpeed } from "../../public/js/overview-format.js";
 
 describe("formatDelta", () => {
   it("shows an arrow, sign and unit", () => {
@@ -59,4 +59,37 @@ describe("formatDays", () => {
     expect(formatDays(null)).toBe("no data");
     expect(formatDays(undefined)).toBe("no data");
   });
+});
+
+describe("formatOverdue", () => {
+  it("shows the count with its share of active sections", () => {
+    expect(formatOverdue({ count: 212, totalActiveSections: 1284 })).toBe("212 (17%)");
+    expect(formatOverdue({ count: 0, totalActiveSections: 100 })).toBe("0 (0%)");
+  });
+  it("never rounds a non-zero share down to 0% or a partial one up to 100%", () => {
+    expect(formatOverdue({ count: 1, totalActiveSections: 1284 })).toBe("1 (<1%)");
+    expect(formatOverdue({ count: 1283, totalActiveSections: 1284 })).toBe("1283 (>99%)");
+  });
+  it("handles missing data", () => {
+    expect(formatOverdue(null)).toBe("—");
+    expect(formatOverdue({ count: 0, totalActiveSections: 0 })).toBe("0");
+  });
+});
+
+describe("formatWaterSpeed", () => {
+  it("shows start and end, one value when equal or alone, and a dash when unknown", () => {
+    expect(formatWaterSpeed(4.2, 4.6)).toBe("4.2 → 4.6 kts");
+    expect(formatWaterSpeed(4.2, 4.2)).toBe("4.2 kts");
+    expect(formatWaterSpeed(4.2, null)).toBe("4.2 kts");
+    expect(formatWaterSpeed(null, 4.6)).toBe("4.6 kts");
+    expect(formatWaterSpeed(4.199999, 4.44)).toBe("4.2 → 4.4 kts");
+    expect(formatWaterSpeed(0, 0)).toBe("0 kts");
+    expect(formatWaterSpeed(null, null)).toBe("—");
+    expect(formatWaterSpeed(undefined, undefined)).toBe("—");
+  });
+});
+
+it("treats higher SCUE speed as good", () => {
+  expect(deltaTone("scueSpeed", 5)).toBe("good");
+  expect(deltaTone("scueSpeed", -5)).toBe("bad");
 });

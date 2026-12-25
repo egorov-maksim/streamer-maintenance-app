@@ -18,16 +18,16 @@
 - Slow earlier response overwriting a newer selection → sequence guards.
 
 ### Task 1: Overdue split
-- [ ] `summarizeSectionCoverage` also returns `neverCleanedSections` and `overdueByStreamer: [{streamerId, overdue, neverCleaned, totalSections}]` (all streamers); unit tests.
+- [x] `summarizeSectionCoverage` also returns `neverCleanedSections` and `overdueByStreamer: [{streamerId, overdue, neverCleaned, totalSections}]` (all streamers); unit tests.
 
 ### Task 2: Vessel endpoint
-- [ ] Tests in `backend/tests/overviewExtras.test.js`, then: `cleaning.overdueSections.{neverCleaned, pastThreshold, worstStreamers}`; `cleaning.methods: [{method, km, events}]`; `scue: {runs, avgSpeedMPerMin, runsMissingFinish}|null` (first two are KPI objects); `ebirds: {cleaned (KPI), lastCleanedAt, daysSinceLast}`; `noise.rmsHistory[].{waterSpeedStart, waterSpeedEnd}`.
+- [x] Tests in `backend/tests/overviewExtras.test.js`, then: `cleaning.overdueSections.{neverCleaned, pastThreshold, worstStreamers}`; `cleaning.methods: [{method, km, events}]`; `scue: {runs, avgSpeedMPerMin, runsMissingFinish}|null` (first two are KPI objects); `ebirds: {cleaned (KPI), lastCleanedAt, daysSinceLast}`; `noise.rmsHistory[].{waterSpeedStart, waterSpeedEnd}`.
 
 ### Task 3: Fleet endpoint
-- [ ] `GET /api/overview/fleet?days=` → `{days, generatedAt, vessels: [{vessel, project, coverage, overdueSections, daysSinceLastCleaning, distanceKm, noise, daysSinceLastNoiseUpload}]}`; allowlist; 403 tests.
+- [x] `GET /api/overview/fleet?days=` → `{days, generatedAt, vessels: [{vessel, project, coverage, overdueSections, daysSinceLastCleaning, distanceKm, noise, daysSinceLastNoiseUpload}]}`; allowlist; 403 tests.
 
 ### Task 4: Page
-- [ ] Formatting helpers with tests; fleet table, tile, lists, SCUE card; check in a browser at desktop and phone width.
+- [x] Formatting helpers with tests; fleet table, tile, lists, SCUE card; check in a browser at desktop and phone width.
 
 ### Task 5: Docs
-- [ ] README, CHANGELOG; full test run; draft PR to `dev`.
+- [x] README, CHANGELOG; full test run; draft PR to `dev`.
