@@ -41,7 +41,8 @@ function collectCleanedSections(events, config) {
  * (active + tail sections cleaned) / (active + tail sections available).
  * Indices outside a streamer's section count are ignored, as in /api/last-cleaned.
  * A section is overdue when it was never cleaned or last cleaned more than thresholdDays
- * before `now`; only active sections are checked for that.
+ * before `now`; only active sections are checked for that. overdueByStreamer lists every
+ * streamer in number order; its overdue count includes the never-cleaned sections.
  * @param {Array<{streamerId: number, sectionIndexStart: number, sectionIndexEnd: number, sectionType: string, cleanedAt: string}>} events
  * @param {{ numCables: number, sectionsPerCable: number, sectionsPerCableMap: Object<number,number>, useRopeForTail: boolean }} config
  * @param {{ windowStart: string, now: string, thresholdDays: number }} opts
@@ -80,18 +81,32 @@ function summarizeSectionCoverage(events, config, { windowStart, now, thresholdD
   const startMs = Date.parse(windowStart);
   const cutoffMs = Date.parse(now) - thresholdDays * DAY_MS;
   let cleanedAtStart = 0;
-  let activeFresh = 0;
+  const activeByStreamer = new Map(); // streamer -> { cleaned, fresh } active section counts
   for (const [key, entry] of seen) {
     if (entry.first < startMs) cleanedAtStart++;
-    if (key.split("-")[1][0] === "a" && entry.last >= cutoffMs) activeFresh++;
+    const [streamer, section] = key.split("-");
+    if (section[0] !== "a") continue;
+    const counts = activeByStreamer.get(Number(streamer)) || { cleaned: 0, fresh: 0 };
+    counts.cleaned++;
+    if (entry.last >= cutoffMs) counts.fresh++;
+    activeByStreamer.set(Number(streamer), counts);
   }
+  const overdueByStreamer = [];
+  for (let id = 1; id <= config.numCables; id++) {
+    const total = activeCount(id);
+    const { cleaned, fresh } = activeByStreamer.get(id) || { cleaned: 0, fresh: 0 };
+    overdueByStreamer.push({ streamerId: id, overdue: total - fresh, neverCleaned: total - cleaned, totalSections: total });
+  }
+  const sum = (field) => overdueByStreamer.reduce((n, s) => n + s[field], 0);
 
   return {
     cleanedSections: seen.size,
     totalSections,
     coveragePct: pct(seen.size, totalSections),
     coverageAtStartPct: pct(cleanedAtStart, totalSections),
-    overdueSections: totalActiveSections - activeFresh,
+    overdueSections: sum("overdue"),
+    neverCleanedSections: sum("neverCleaned"),
+    overdueByStreamer,
     totalActiveSections,
     lastCleanedAt: lastCleanedMs === null ? null : new Date(lastCleanedMs).toISOString(),
   };

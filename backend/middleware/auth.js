@@ -132,6 +132,7 @@ const SUPERVISOR_ALLOWED = new Set([
   "GET /api/session",
   "GET /api/overview",
   "GET /api/overview/vessels",
+  "GET /api/overview/fleet",
 ]);
 
 /**

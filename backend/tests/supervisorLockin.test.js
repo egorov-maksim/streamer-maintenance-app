@@ -3,11 +3,13 @@ const { isSupervisorAllowed } = require("../middleware/auth");
 
 describe("supervisor lock-in", () => {
   describe("isSupervisorAllowed", () => {
-    it("allows exactly the three overview pairs", () => {
+    it("allows exactly the session and overview pairs", () => {
       expect(isSupervisorAllowed("GET", "/api/session")).toBe(true);
       expect(isSupervisorAllowed("GET", "/api/overview")).toBe(true);
       expect(isSupervisorAllowed("GET", "/api/overview/")).toBe(true);
       expect(isSupervisorAllowed("GET", "/api/overview/vessels")).toBe(true);
+      expect(isSupervisorAllowed("GET", "/api/overview/fleet")).toBe(true);
+      expect(isSupervisorAllowed("POST", "/api/overview/fleet")).toBe(false);
       expect(isSupervisorAllowed("GET", "/api/overview/vessels/")).toBe(true);
     });
 
