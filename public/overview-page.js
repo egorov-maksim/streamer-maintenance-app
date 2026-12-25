@@ -12,7 +12,13 @@ import {
   setupPasswordToggle,
   setOnShowAppCallback,
 } from "./js/auth.js";
-import { loadHeatmapLegendPrefs, renderAgeTicks, scrapingAgeLegendGradient } from "./js/heatmap-legend.js";
+import {
+  loadHeatmapLegendPrefs,
+  noiseLegendGradient,
+  renderAgeTicks,
+  renderNoiseTicks,
+  scrapingAgeLegendGradient,
+} from "./js/heatmap-legend.js";
 import { renderOverviewHeatmap } from "./js/overview-heatmap.js";
 import { startVersionCheck } from "./js/version-check.js";
 
@@ -29,7 +35,8 @@ const MAX_READINGS = 5;
 const NO_CHART_LIB_MSG = "Charts are unavailable (chart library not loaded).";
 
 let vessels = [];
-let selection = { vessel: null, days: 30 };
+let selection = { vessel: null, days: 30, heatmap: "age" };
+let shownData = null; // overview on screen, so the heatmap can be recoloured without a request
 let requestSeq = 0;
 let fleetSeq = 0;
 let listenersBound = false;
@@ -59,7 +66,7 @@ function storeSelection() {
 function resolveSelection(stored) {
   const vessel = stored && vessels.includes(stored.vessel) ? stored.vessel : vessels[0] || null;
   const days = stored && ALLOWED_DAYS.includes(Number(stored.days)) ? Number(stored.days) : 30;
-  return { vessel, days };
+  return { vessel, days, heatmap: stored && stored.heatmap === "noise" ? "noise" : "age" };
 }
 
 /* ---------- small DOM helpers ---------- */
@@ -340,12 +347,27 @@ function renderHeatmap(data) {
   setMsg("overview-heatmap-msg", streamers ? null : "No active project — the heatmap needs one");
   body.classList.toggle("hidden", !streamers);
   if (!streamers) return;
+  const sectionRms = data.noise ? data.noise.latestSectionRms : null;
+  // A vessel without noise uploads falls back to age; the choice is kept for the next vessel.
+  const mode = selection.heatmap === "noise" && sectionRms ? "noise" : "age";
+  const noisy = mode === "noise";
+  for (const m of ["age", "noise"]) {
+    const btn = safeGet(`overview-hm-${m}`);
+    btn.classList.toggle("active", m === mode);
+    btn.setAttribute("aria-pressed", String(m === mode));
+  }
+  safeGet("overview-hm-noise").disabled = !sectionRms;
+  const what = noisy
+    ? `RMS noise of the latest reading (${dateLabel(data.freshness.lastNoiseUploadAt)})`
+    : `Days since the last cleaning${sectionRms ? "" : ` (${NO_NOISE_MSG.toLowerCase()})`}`;
+  safeGet("overview-hm-desc").textContent =
+    `${what}, from the first section (left) to the tail (right). Point at or tap a section for details.`;
+  safeGet("overview-hm-grey-label").textContent = noisy ? "No noise reading" : "Never cleaned";
+
   const prefs = loadHeatmapLegendPrefs();
-  const bar = safeGet("overview-hm-bar");
-  const ticks = safeGet("overview-hm-ticks");
-  if (bar) bar.style.background = scrapingAgeLegendGradient(prefs);
-  if (ticks) renderAgeTicks(ticks, prefs);
-  renderOverviewHeatmap(box, streamers, prefs);
+  safeGet("overview-hm-bar").style.background = noisy ? noiseLegendGradient(prefs) : scrapingAgeLegendGradient(prefs);
+  (noisy ? renderNoiseTicks : renderAgeTicks)(safeGet("overview-hm-ticks"), prefs);
+  renderOverviewHeatmap(box, streamers, { mode, sectionRms, prefs });
 }
 
 function renderCleaning(data) {
@@ -709,6 +731,7 @@ async function loadOverview() {
     const qs = `vessel=${encodeURIComponent(selection.vessel)}&days=${selection.days}`;
     const data = await apiCall(`/api/overview?${qs}`);
     if (mySeq !== requestSeq) return;
+    shownData = data;
     renderContext(data);
     renderKpis(data);
     // Each section renders on its own so one failing block cannot blank the rest.
@@ -752,6 +775,13 @@ function bindControls() {
   if (vesselSel) {
     vesselSel.addEventListener("change", () => {
       selectVessel(vesselSel.value, false);
+    });
+  }
+  for (const mode of ["age", "noise"]) {
+    safeGet(`overview-hm-${mode}`)?.addEventListener("click", () => {
+      selection.heatmap = mode;
+      storeSelection();
+      renderHeatmap(shownData);
     });
   }
   if (daysSel) {

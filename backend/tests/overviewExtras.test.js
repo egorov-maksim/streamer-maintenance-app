@@ -1,5 +1,5 @@
 const { request, app, resetDb, login, createProject, createStreamerType, setDeployment, activateProject } = require("./helpers/app");
-const { runAsync } = require("../db");
+const { runAsync, getAsync } = require("../db");
 const { summarizeSectionCoverage } = require("../utils/cleanedSections");
 
 const NOW = new Date("2024-03-15T10:00:00.000Z");
@@ -172,6 +172,25 @@ describe("overview extras", () => {
       expect(heatmap[1].active).toHaveLength(4);
       const { lastCleaned } = (await get("/api/last-cleaned?project=A", await login("grand"))).body;
       for (const s of heatmap) expect([...s.active, ...s.tail]).toEqual(lastCleaned[s.streamerId]);
+    });
+
+    it("returns the latest reading per section, matching the noise endpoint", async () => {
+      const a = await createProject({ projectNumber: "A", numCables: 2, sectionsPerCable: 3 });
+      await activateProject(a);
+      expect((await load()).noise.latestSectionRms).toBeNull();
+      await addUpload(a, "2024-03-01T00:00:00.000Z", 9);
+      await addUpload(a, "2024-03-12T00:00:00.000Z", 4.25);
+      const { id } = await getAsync("SELECT MAX(id) AS id FROM noise_uploads");
+      const add = (cable, section, rms) =>
+        runAsync("INSERT INTO noise_data (upload_id, cable_number, section_number, rms_value) VALUES (?, ?, ?, ?)", [id, cable, section, rms]);
+      await add(2, 3, 7);
+      await add(2, 4, 8); // past the end of the streamer
+      await add(3, 1, 8); // streamer not in the project
+      const { latestSectionRms } = (await load()).noise;
+      expect(latestSectionRms).toEqual({ 1: [4.25, null, null], 2: [null, null, 7] });
+      const { noiseData } = (await get("/api/noise-data?project=A", await login("grand"))).body;
+      expect(noiseData[1][0]).toBe(latestSectionRms[1][0]);
+      expect(noiseData[2][2]).toBe(latestSectionRms[2][2]);
     });
 
     it("returns water speed with each noise reading", async () => {

@@ -116,13 +116,17 @@
           <h2 class="card-title">Section heatmap</h2>
           <p id="overview-heatmap-msg" class="overview-msg hidden"></p>
           <div id="overview-heatmap-body" class="hidden">
-            <p class="overview-msg">Days since the last cleaning, from the first section (left) to the tail (right). Point at or tap a section for details.</p>
+            <div class="hm-orientation-controls" role="group" aria-label="Colour the heatmap by">
+              <button type="button" id="overview-hm-age" class="btn btn-sm btn-outline">Days since cleaning</button>
+              <button type="button" id="overview-hm-noise" class="btn btn-sm btn-outline">Noise (RMS)</button>
+            </div>
+            <p id="overview-hm-desc" class="overview-msg"></p>
             <div class="overview-hm-legend">
               <div class="heatmap-legend-bar-wrap">
                 <div id="overview-hm-bar" class="heatmap-legend-gradient-bar"></div>
                 <div id="overview-hm-ticks" class="heatmap-legend-ticks"></div>
               </div>
-              <div class="badge"><span class="legend-swatch legend-swatch-never"></span> Never cleaned</div>
+              <div class="badge"><span class="legend-swatch legend-swatch-never"></span> <span id="overview-hm-grey-label">Never cleaned</span></div>
             </div>
             <div id="overview-heatmap"></div>
           </div>

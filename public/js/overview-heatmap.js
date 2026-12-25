@@ -1,12 +1,14 @@
 /**
  * Compact section heatmap for the fleet overview: one row per streamer, one coloured cell per
- * section, by days since the last cleaning. Same colours and day count as the Planning heatmap;
- * read-only, with the exact figures in a tooltip.
+ * section, by days since the last cleaning or by RMS noise. Same colours and day count as the
+ * Planning heatmap; read-only, with the exact figures in a tooltip.
  */
 
-import { scrapingAgeStyle } from "./heatmap-legend.js";
+import { scrapingAgeStyle, rmsToColor } from "./heatmap-legend.js";
 import { formatSectionLabel } from "./streamer-utils.js";
 
+/** Sections without a noise reading; matches the "no data" swatch of the noise legend. */
+const NO_RMS_COLOR = "#9ca3af";
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Whole days since a timestamp, never negative; null when never cleaned or unreadable. */
@@ -26,12 +28,20 @@ export function rowWidths(streamers) {
   return lengths.map((l) => (l / longest) * 100);
 }
 
-/** Tooltip lines of one section. */
-export function sectionTip({ streamerId, index, isTail, days }) {
-  const title = `Streamer ${streamerId}, ${formatSectionLabel(index, isTail ? "tail" : "active")}`;
-  if (days === null) return [title, "Never cleaned"];
-  if (days === 0) return [title, "Cleaned less than a day ago"];
-  return [title, `Last cleaned ${days} ${days === 1 ? "day" : "days"} ago`];
+/** Tooltip lines of one section: title, cleaning age and, when there is a reading, its RMS. */
+export function sectionTip({ streamerId, index, isTail, days, rms = null }) {
+  const lines = [`Streamer ${streamerId}, ${formatSectionLabel(index, isTail ? "tail" : "active")}`];
+  if (days === null) lines.push("Never cleaned");
+  else if (days === 0) lines.push("Cleaned less than a day ago");
+  else lines.push(`Last cleaned ${days} ${days === 1 ? "day" : "days"} ago`);
+  if (rms > 0) lines.push(`RMS noise ${rms.toFixed(2)}`);
+  return lines;
+}
+
+/** Cell colour in the given mode; a missing or zero RMS counts as no reading, as on Planning. */
+export function cellColor(mode, { days, rms }, prefs) {
+  if (mode === "noise") return rmsToColor(rms, prefs) || NO_RMS_COLOR;
+  return scrapingAgeStyle(days, prefs).backgroundColor;
 }
 
 function div(className, text) {
@@ -53,14 +63,15 @@ function showTooltip(cell, event) {
     document.body.append(tooltipEl);
     window.addEventListener("scroll", hideTooltip, { passive: true });
   }
-  const { streamer, index, tail, days } = cell.dataset;
-  const [title, text] = sectionTip({
+  const { streamer, index, tail, days, rms } = cell.dataset;
+  const [title, ...lines] = sectionTip({
     streamerId: Number(streamer),
     index: Number(index),
     isTail: tail === "1",
     days: days === "" ? null : Number(days),
+    rms: rms === "" ? null : Number(rms),
   });
-  tooltipEl.replaceChildren(div("tooltip-header", title), div("tooltip-row", text));
+  tooltipEl.replaceChildren(div("tooltip-header", title), ...lines.map((line) => div("tooltip-row", line)));
   tooltipEl.classList.add("show");
   const { width, height } = tooltipEl.getBoundingClientRect();
   const x = event.clientX + 15 + width > window.innerWidth ? event.clientX - width - 15 : event.clientX + 15;
@@ -73,14 +84,17 @@ function showTooltip(cell, event) {
  * Draws the heatmap into `container`, replacing what was there.
  * @param {HTMLElement} container
  * @param {Array<{ streamerId: number, sectionLength: number, active: Array<string|null>, tail: Array<string|null> }>} streamers
- * @param {{ ageBreaks: number[] }} prefs
- * @param {number} [now]
+ * @param {object} opts
+ * @param {"age"|"noise"} opts.mode - what the colours show
+ * @param {Object<number, Array<number|null>>|null} opts.sectionRms - latest RMS per streamer and active section
+ * @param {{ ageBreaks: number[], noiseCleanPivot: number, noisyMax: number }} opts.prefs
+ * @param {number} [opts.now]
  */
-export function renderOverviewHeatmap(container, streamers, prefs, now = Date.now()) {
+export function renderOverviewHeatmap(container, streamers, { mode, sectionRms, prefs, now = Date.now() }) {
   hideTooltip();
   const grid = div("overview-hm");
   grid.setAttribute("role", "img");
-  grid.setAttribute("aria-label", `Days since the last cleaning of every section, ${streamers.length} streamers`);
+  grid.setAttribute("aria-label", `${mode === "noise" ? "RMS noise" : "Days since the last cleaning"} of every section, ${streamers.length} streamers`);
   const widths = rowWidths(streamers);
   streamers.forEach((s, i) => {
     const row = div("overview-hm-row");
@@ -88,10 +102,11 @@ export function renderOverviewHeatmap(container, streamers, prefs, now = Date.no
     track.style.width = `${widths[i]}%`;
     const addCell = (cleanedAt, index, isTail) => {
       const days = daysSince(cleanedAt, now);
+      const rms = isTail ? null : sectionRms?.[s.streamerId]?.[index] ?? null;
       const cell = div("overview-hm-cell");
       if (isTail && index === 0) cell.classList.add("overview-hm-tail-start");
-      Object.assign(cell.dataset, { streamer: s.streamerId, index, tail: isTail ? "1" : "", days: days ?? "" });
-      cell.style.backgroundColor = scrapingAgeStyle(days, prefs).backgroundColor;
+      Object.assign(cell.dataset, { streamer: s.streamerId, index, tail: isTail ? "1" : "", days: days ?? "", rms: rms ?? "" });
+      cell.style.backgroundColor = cellColor(mode, { days, rms }, prefs);
       track.append(cell);
     };
     s.active.forEach((at, index) => addCell(at, index, false));

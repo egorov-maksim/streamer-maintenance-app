@@ -1,4 +1,5 @@
-import { daysSince, rowWidths, sectionTip } from "../../public/js/overview-heatmap.js";
+import { DEFAULT_PREFS, rmsToColor, scrapingAgeStyle } from "../../public/js/heatmap-legend.js";
+import { daysSince, rowWidths, sectionTip, cellColor } from "../../public/js/overview-heatmap.js";
 
 const NOW = Date.parse("2024-03-15T10:00:00.000Z");
 
@@ -22,4 +23,19 @@ it("describes a section", () => {
   expect(sectionTip({ streamerId: 3, index: 0, isTail: true, days: 1 })).toEqual(["Streamer 3, Tail 1", "Last cleaned 1 day ago"]);
   expect(sectionTip({ streamerId: 1, index: 0, isTail: false, days: 0 })[1]).toBe("Cleaned less than a day ago");
   expect(sectionTip({ streamerId: 1, index: 0, isTail: false, days: null })[1]).toBe("Never cleaned");
+});
+
+it("adds the RMS to the description only when there is a reading", () => {
+  const base = { streamerId: 1, index: 0, isTail: false, days: 2 };
+  expect(sectionTip({ ...base, rms: 4.256 })[2]).toBe("RMS noise 4.26");
+  expect(sectionTip({ ...base, rms: null })).toHaveLength(2);
+  expect(sectionTip({ ...base, rms: 0 })).toHaveLength(2);
+});
+
+it("colours by age or noise with the Planning colours, grey without a reading", () => {
+  const cell = { days: 12, rms: 9 };
+  expect(cellColor("age", cell, DEFAULT_PREFS)).toBe(scrapingAgeStyle(12, DEFAULT_PREFS).backgroundColor);
+  expect(cellColor("noise", cell, DEFAULT_PREFS)).toBe(rmsToColor(9, DEFAULT_PREFS));
+  expect(cellColor("noise", { days: 1, rms: null }, DEFAULT_PREFS)).toBe("#9ca3af");
+  expect(cellColor("noise", { days: 1, rms: 0 }, DEFAULT_PREFS)).toBe("#9ca3af");
 });

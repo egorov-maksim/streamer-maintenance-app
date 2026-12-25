@@ -77,6 +77,17 @@ function buildHeatmap(events, config) {
   });
 }
 
+/** RMS per active section of one upload (index = section - 1, null = no reading), per streamer. */
+function sectionRmsOf(uploadId, noiseRows, config) {
+  const byStreamer = {};
+  for (const [id, sections] of Object.entries(config.sectionsPerCableMap)) byStreamer[id] = Array(sections).fill(null);
+  for (const row of noiseRows) {
+    const arr = byStreamer[row.cableNumber];
+    if (row.uploadId === uploadId && arr && row.sectionNumber <= arr.length) arr[row.sectionNumber - 1] = row.rmsValue;
+  }
+  return byStreamer;
+}
+
 /** Cable geometry, coverage and overdue figures of the vessel's active project. */
 async function loadCoverage(project, vessel, start, now) {
   const config = await resolveEffectiveConfig({
@@ -307,7 +318,7 @@ async function loadNoiseAndEfficiency({ project, vessel, config, start, end, now
   }
 
   return {
-    noise,
+    noise: { ...noise, latestSectionRms: latest ? sectionRmsOf(latest.id, noiseRows, config) : null },
     efficiency,
     lastNoiseUploadAt: hasLatest ? latest.measuredAt : null,
     daysSinceLastNoiseUpload: hasLatest ? wholeUtcDaysSince(latestMs, now.getTime()) : null,
